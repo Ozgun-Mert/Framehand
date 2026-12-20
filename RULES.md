@@ -42,13 +42,26 @@ file gets fixed.
     each video pins the memory version it was made with.
 16. Media keeps its license on record. Only clearly licensed music and SFX.
 
+## Licensing (plan section 11.7)
+
+17. Framehand is under the PolyForm Noncommercial License 1.0.0, copyright
+    Özgün Mert Sahin. Don't change the license or add another one.
+18. **No GPL libraries** linked or built into Framehand's own code (Rust crates,
+    web UI packages, anything compiled in). Permissive licenses, MPL-2.0 and
+    dynamically linked LGPL are fine. Check a dependency's license before
+    adding it.
+19. GPL programs are allowed only as **separate sidecar programs** that
+    Framehand runs and talks to over pipes, never linked in. The FFmpeg build
+    with x264/x265 is the main case. If Framehand is ever shared, each GPL
+    sidecar ships with its GPL notice and a link to its source.
+
 ## Working on the repo
 
-17. Never push to `main`. Work on a branch and open a pull request; the owner
+20. Never push to `main`. Work on a branch and open a pull request; the owner
     merges.
-18. If the plan or spec doesn't settle a choice, ask the owner before making it.
-19. Don't add AI-tool attribution anywhere in the repo: no "written with"
+21. If the plan or spec doesn't settle a choice, ask the owner before making it.
+22. Don't add AI-tool attribution anywhere in the repo: no "written with"
     or "generated with" notes, no co-author trailers for AI tools, in files,
     commits or pull requests.
-20. `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` pass before a PR
+23. `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` pass before a PR
     is opened.

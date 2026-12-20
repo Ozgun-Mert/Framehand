@@ -33,4 +33,10 @@ Read `AGENTS.md` and `RULES.md` before changing anything.
 
 ## License
 
-GPL-3.0. See `LICENSE`.
+Copyright (c) 2026 Özgün Mert Sahin.
+
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for
+personal and other non-commercial use; commercial use is not allowed.
+
+The FFmpeg build that ships next to Framehand is a separate program under its
+own license (GPL), not covered by Framehand's license.

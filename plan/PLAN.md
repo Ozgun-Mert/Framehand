@@ -14,7 +14,8 @@ A desktop video editor (DaVinci Resolve-style) that is built to be driven by LLM
 | Video types | All four: edit real footage, motion graphics/explainers, story videos with characters, short-form social |
 | Platform | Desktop app |
 | Stack | **Tauri 2 + Rust core** (web UI inside Tauri) |
-| License/business | Personal tool for now (repo is GPL-3.0, which is fine for personal use and lets us use GPL libs) |
+| License/business | Personal tool for now. Framehand is under the **PolyForm Noncommercial License 1.0.0**, copyright Özgün Mert Sahin: non-commercial use only (changed 2026-12-20, see 11.7) |
+| Library licenses | **No GPL libraries linked or built into Framehand's own code** (GPL doesn't allow a no-commercial-use rule). Permissive (MIT, Apache-2.0, BSD, Zlib…), MPL-2.0 and dynamically linked LGPL are fine. **Exception:** a GPL FFmpeg build (with x264/x265) may ship as a **separate sidecar program** that Framehand runs, never linked in (see 11.7) |
 | Logins / plans | **Drive the official CLIs: Claude Code and Codex CLI only.** You sign in to each one yourself and Framehand never touches tokens |
 | Providers | **Anthropic + OpenAI only. No Google/Gemini models** (decided 2026-12-18, see 11.4) |
 | External agents | **Yes.** Framehand exposes an **MCP server + `framehand` CLI**, so any agent (Claude Code in a terminal, Cursor…) can drive it. The in-app chat uses the same tools |
@@ -164,10 +165,10 @@ Write tools (each = one undo step):
 | Timeline UI | Canvas-based custom component | DOM is too slow for thousands of clips |
 | GPU compositor | `wgpu` | Cross-platform GPU; same path for preview + export |
 | 2D vector/text | `vello` or `resvg` + `cosmic-text` | SVG characters, titles, captions |
-| Decode/encode | FFmpeg sidecar first, `ffmpeg-next` later | Avoid Windows linking pain early |
+| Decode/encode | FFmpeg sidecar first, `ffmpeg-next` later | Avoid Windows linking pain early. The sidecar may be a GPL build (x264/x265); an in-process `ffmpeg-next` must link an LGPL build without x264/x265 (11.7) |
 | Alt engine (backup) | GStreamer Editing Services (Rust bindings) | Ready-made timeline engine if our own is too slow to build |
 | STT | `whisper-rs` (whisper.cpp) locally | Free, offline, word timestamps |
-| TTS | Pluggable: local (Kokoro/Piper) + cloud (ElevenLabs/OpenAI) via API key | Consistent voice per character |
+| TTS | Pluggable: local (Kokoro/Piper) + cloud (ElevenLabs/OpenAI) via API key | Consistent voice per character. Check each engine's license before linking (Piper's espeak-ng phonemizer is GPL, so Piper only as a separate program, 11.7) |
 | Storage | Project folders (JSON) + SQLite index (`rusqlite`) | Human/agent readable + fast search |
 | MCP | Rust MCP SDK (`rmcp`), stdio + localhost HTTP | In-app and external agents |
 | Agent protocols | Claude Code stream-json (plan login), Codex App Server (plan login) | Use each provider the way its terms allow (section 11) |
@@ -270,6 +271,14 @@ Google/Gemini models are **not part of Framehand** (your decision, 2026-12-18). 
 - Gemini CLI ban discussion: https://github.com/google-gemini/gemini-cli/discussions/20632
 - Antigravity terms coverage: https://groundtruth.day/news/googles-antigravity-terms-ban-third-party-clients-outright.html
 - Gemini CLI → Antigravity transition analysis: https://codenote.net/en/posts/gemini-cli-oss-continuity-license-risk-antigravity/
+
+### 11.7 Framehand's own license (decided 2026-12-20)
+- Framehand is under the **PolyForm Noncommercial License 1.0.0**, copyright Özgün Mert Sahin. Personal and other non-commercial use is allowed; selling it or using it commercially is not. This replaced GPL-3.0.
+- GPL code can't be combined with a no-commercial-use rule, so **no GPL library is linked or built into Framehand's own code**, in any crate or in the web UI. Permissive licenses, MPL-2.0 and dynamically linked LGPL are fine. Check every new dependency's license before adding it.
+- **Exception: separate programs.** A GPL FFmpeg build (with x264/x265 for H.264/H.265 export) may ship as a sidecar program that Framehand starts and talks to over pipes. It is never linked in. The same applies to other GPL tools run as separate programs (for example Piper TTS with espeak-ng).
+- If Framehand is ever shared, the FFmpeg download (and any other GPL sidecar) needs its GPL license notice and a link to its source code.
+- Videos you make with Framehand are yours; this license covers the software, not its output.
+- Not legal advice.
 
 ## 12. Open questions for later
 - Project name/branding and the visual theme (dark like Claude/Resolve?).
