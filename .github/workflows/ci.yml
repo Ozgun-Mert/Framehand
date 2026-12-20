@@ -25,6 +25,14 @@ jobs:
         run: |
           git clone --depth 1 --branch "$BRANCH" "https://x-access-token:${TOKEN}@github.com/${REPO}.git" .
           git log -1 --format='%H %s'
+      # FFmpeg and a GPU adapter for the media and golden-frame tests:
+      # Mesa's software Vulkan on Linux, WARP (built into Windows) on Windows.
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg mesa-vulkan-drivers
+      - name: FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -32,3 +40,5 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+        env:
+          RUST_BACKTRACE: "1"

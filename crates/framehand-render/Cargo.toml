@@ -1,0 +1,26 @@
+[package]
+name = "framehand-render"
+description = "Framehand compositor: one wgpu/vello renderer for preview and export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "fh-render"
+path = "src/bin/fh-render.rs"
+
+[dependencies]
+framehand-core.workspace = true
+framehand-media.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+vello = "0.12"
+vello_svg = "0.12"
+parley = { version = "0.14", default-features = false, features = ["std"] }
+pollster = "0.4"
+png = "0.17"
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -18,19 +18,37 @@ Read these first:
 ## Layout
 
 ```
-plan/                 project plan
+plan/                   project plan
 crates/
-  framehand-core/     Rust core: project store, timeline, command log, media,
-                      compositor, encoder, memory, validator, jobs, drivers
-.github/workflows/    CI (Linux and Windows)
+  framehand-core/       model and engine: rational time, timeline, edit
+                        commands, transactions with undo/redo and conflict
+                        checks, project store (JSON + SQLite index), job queue,
+                        agent-friendly summaries
+  framehand-media/      FFmpeg sidecar: probe, decode, encode, audio mix,
+                        proxies, thumbnails, contact sheets, waveforms
+  framehand-render/     compositor (wgpu + vello + parley): one render path for
+                        preview and export; `fh-render` demo binary
+spikes/                 M0 experiments (own workspace), see spikes/README.md
+.github/workflows/      CI (Linux and Windows), spikes, Windows builds
 ```
 
-Planned crates and folders, added in their milestones:
+Planned, added in their milestones:
 
-- `spikes/` (M0, present): throwaway experiments in their own workspace, each
-  with a `FINDINGS.md`. See `spikes/README.md`.
 - `crates/framehand-mcp` and `crates/framehand-cli` (M2).
-- `app/` (M4): the Tauri 2 app with the React UI.
+- `app/` (M4): the Tauri app with the React UI.
+
+Key ideas in the code:
+
+- Every timeline change is a `Command` inside a `Transaction` applied by
+  `history::Editor`: atomic, one undo step, items stamped with the revision
+  that last changed them. Agents pass the revisions they read (`expect`) and
+  get `ChangedSinceRead` if someone edited those items meanwhile.
+- `compose::Compositor::render_frame` is the only way frames are drawn, for
+  preview and export alike. Golden-frame tests in
+  `crates/framehand-render/tests/golden.rs` guard it; run them with
+  `UPDATE_GOLDEN=1` after an intended visual change and review the PNGs.
+- Tests that need FFmpeg or a GPU adapter skip with a message when those are
+  missing. CI installs FFmpeg and uses a software adapter.
 
 ## Commands
 

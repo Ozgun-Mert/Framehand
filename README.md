@@ -18,9 +18,15 @@ editor lets you finish anything by hand.
 
 Early development. See `plan/PLAN.md` for the plan and milestones.
 
+- M0 spikes: done (`spikes/`).
+- M1 engine: timeline model, commands with undo, project store, FFmpeg media
+  service and the compositor. Try it with `fh-render demo <folder>`, which
+  builds a small project and exports `demo.mp4`.
+
 ## Building
 
-Requires a stable Rust toolchain.
+Requires a stable Rust toolchain. Running and testing needs `ffmpeg` and
+`ffprobe` next to the programs, on `PATH`, or in `FRAMEHAND_FFMPEG_DIR`.
 
 ```sh
 cargo build --workspace

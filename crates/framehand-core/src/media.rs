@@ -1,0 +1,98 @@
+//! Media records: what Framehand knows about each imported file.
+//! Probing and processing live in `framehand-media`; this is the data.
+
+use crate::time::Rational;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaKind {
+    Video,
+    Audio,
+    Image,
+    Svg,
+}
+
+/// Probe results, kept with the record so agents never need the file itself.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MediaInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_secs: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// Exact frame rate of the video stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<Rational>,
+    /// Variable frame rate suspected (nominal and average rates differ).
+    #[serde(default)]
+    pub vfr: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_codec: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_codec: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channels: Option<u32>,
+}
+
+impl MediaInfo {
+    pub fn has_video(&self) -> bool {
+        self.width.is_some()
+    }
+
+    pub fn has_audio(&self) -> bool {
+        self.sample_rate.is_some()
+    }
+}
+
+/// How a generated item was made (plan P4b), so it's reused, not re-generated.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Generated {
+    pub prompt: String,
+    pub model: String,
+    #[serde(default)]
+    pub character_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaRecord {
+    pub id: String,
+    pub name: String,
+    pub kind: MediaKind,
+    /// Path inside the project (`media/...`) when copied, or absolute when linked.
+    pub path: String,
+    /// True when the file was linked in place rather than copied.
+    #[serde(default)]
+    pub linked: bool,
+    #[serde(default)]
+    pub info: MediaInfo,
+    /// License of the asset (plan P14), e.g. "own", "CC0", "royalty-free: <pack>".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated: Option<Generated>,
+    /// Low-resolution copy for smooth playback, relative to the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+    /// Seconds since the Unix epoch.
+    pub imported_at: u64,
+}
+
+/// Guess the kind from a file extension.
+pub fn kind_from_extension(path: &std::path::Path) -> Option<MediaKind> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mts" | "mxf" => MediaKind::Video,
+        "wav" | "mp3" | "aac" | "m4a" | "flac" | "ogg" | "opus" => MediaKind::Audio,
+        "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "tif" | "tiff" => MediaKind::Image,
+        "svg" => MediaKind::Svg,
+        _ => return None,
+    })
+}

@@ -1,0 +1,27 @@
+{
+  "id": "vid_golden",
+  "name": "Golden frames",
+  "format": {"width": 320, "height": 180, "fps": "25/1"},
+  "tracks": [
+    {"id": "trk_v1", "kind": "video", "name": "V1", "items": [
+      {"type": "clip", "id": "clip_vid", "media": "med_vid", "source_in": {"frames": 5, "rate": "25/1"}, "duration": 50},
+      {"type": "transition", "id": "tr_1", "in_offset": 5, "out_offset": 5},
+      {"type": "clip", "id": "clip_img", "media": "med_img", "source_in": {"frames": 0, "rate": "25/1"}, "duration": 40,
+       "transform": {"scale": {"keyframes": [{"t": 0, "v": 1.0}, {"t": 39, "v": 1.2, "easing": "ease_in_out"}]}}}
+    ]},
+    {"id": "trk_v2", "kind": "video", "name": "Graphics", "items": [
+      {"type": "gap", "duration": 10},
+      {"type": "shape", "id": "shape_bar", "duration": 70, "fill": "#ff7a59cc",
+       "shape": {"kind": "rect", "width": 300, "height": 36, "radius": 8},
+       "transform": {"position": [0, 60]}},
+      {"type": "svg", "id": "svg_mira", "duration": 10, "source": {"media": "med_svg"},
+       "transform": {"scale": 0.2, "position": [100, -20], "rotation": 8}}
+    ]},
+    {"id": "trk_v3", "kind": "video", "name": "Titles", "items": [
+      {"type": "gap", "duration": 10},
+      {"type": "text", "id": "text_title", "text": "Framehand golden test", "duration": 70,
+       "style": {"size": 18, "weight": 700, "color": "#ffffff", "background": "#1b1f3bcc", "padding": 6},
+       "transform": {"position": [0, 60], "opacity": {"keyframes": [{"t": 0, "v": 0}, {"t": 12, "v": 1}]}}}
+    ]}
+  ]
+}

@@ -1,0 +1,35 @@
+//! Media service (plan section 4) over a bundled FFmpeg/ffprobe sidecar
+//! (plan P12, M0 spike b). FFmpeg is a separate program and is never linked
+//! in (plan 11.7).
+//!
+//! Frames cross the process boundary as raw RGBA. Source frames are addressed
+//! by index at the media's own rate, so single-frame decodes (preview) and
+//! sequential reads (export) pick exactly the same frames (plan P10).
+
+mod audio;
+mod decode;
+mod encode;
+mod probe;
+mod sidecar;
+mod thumbs;
+
+pub use audio::{mix_audio, peaks, AudioPiece};
+pub use decode::{decode_frame, decode_image, FrameReader, RgbaImage};
+pub use encode::{Encoder, Preset};
+pub use probe::{probe, Probe};
+pub use sidecar::Sidecar;
+pub use thumbs::{contact_sheet, make_proxy, thumbnail};
+
+#[derive(Debug, thiserror::Error)]
+pub enum MediaError {
+    #[error("ffmpeg/ffprobe not found: put them next to Framehand, on PATH, or set FRAMEHAND_FFMPEG_DIR")]
+    NotFound,
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("{tool} failed: {stderr}")]
+    Tool { tool: &'static str, stderr: String },
+    #[error("{0}")]
+    Invalid(String),
+}
+
+pub type MediaResult<T> = Result<T, MediaError>;

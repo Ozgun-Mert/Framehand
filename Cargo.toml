@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/framehand-core"]
+members = ["crates/framehand-core", "crates/framehand-media", "crates/framehand-render"]
 exclude = ["spikes"]
 
 [workspace.package]
@@ -10,3 +10,11 @@ license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/Ozgun-Mert/Framehand"
 
 [workspace.dependencies]
+framehand-core = { path = "crates/framehand-core" }
+framehand-media = { path = "crates/framehand-media" }
+framehand-render = { path = "crates/framehand-render" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
