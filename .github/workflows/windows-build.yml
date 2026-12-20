@@ -1,0 +1,81 @@
+name: Windows build
+
+# After CI passes on a push to main, build Windows release binaries and keep
+# them as a pre-release on that commit, so every build stays downloadable.
+# Old builds are never deleted.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: windows-latest
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout can't
+      # fetch, so clone main and check out the exact commit CI tested.
+      - name: Check out
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git clone --branch main "https://x-access-token:${TOKEN}@github.com/${REPO}.git" .
+          git checkout --detach "$SHA"
+          git log -1 --format='%H %s'
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            spikes
+
+      - name: Build release
+        shell: bash
+        run: |
+          cargo build --release --workspace
+          if [ -f spikes/Cargo.toml ]; then
+            cargo build --release --manifest-path spikes/Cargo.toml --workspace
+          fi
+
+      - name: Package
+        id: pkg
+        shell: bash
+        run: |
+          short="${SHA:0:12}"
+          date="$(git show -s --format=%cd --date=format:%Y%m%d-%H%M "$SHA")"
+          tag="build-${date}-${short}"
+          name="framehand-windows-${date}-${short}"
+          mkdir -p "dist/${name}"
+          find target/release spikes/target/release -maxdepth 1 -name '*.exe' \
+            -exec cp {} "dist/${name}/" \; 2>/dev/null || true
+          git log -1 --format='Commit: %H%nDate: %cd%nSubject: %s' "$SHA" > "dist/${name}/BUILD.txt"
+          echo "Files:" >> "dist/${name}/BUILD.txt"
+          ls "dist/${name}" >> "dist/${name}/BUILD.txt"
+          (cd dist && 7z a -tzip "${name}.zip" "${name}" > /dev/null)
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "zip=dist/${name}.zip" >> "$GITHUB_OUTPUT"
+          cat "dist/${name}/BUILD.txt"
+
+      - name: Publish pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pkg.outputs.tag }}
+          ZIP: ${{ steps.pkg.outputs.zip }}
+        run: |
+          gh release create "$TAG" "$ZIP" \
+            --repo "${{ github.repository }}" \
+            --target "$SHA" \
+            --prerelease \
+            --title "Windows build ${TAG#build-}" \
+            --notes "Windows release build of ${SHA}, made after CI passed on main."
