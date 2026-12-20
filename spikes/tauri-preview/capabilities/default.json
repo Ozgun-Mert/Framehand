@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The spike UI only fetches frames over a custom protocol; no core permissions needed.",
+  "windows": ["*"],
+  "webviews": ["*"],
+  "permissions": []
+}

@@ -1,0 +1,28 @@
+[package]
+name = "spike-tauri-preview"
+description = "M0 spike (a): a wgpu preview inside a Tauri 2 window, two ways"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fh-spike-preview"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["unstable"] }
+wgpu = "30"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+
+[features]
+# Set by `cargo build --release` for a bundled build; makes Tauri serve ui/ from the binary.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

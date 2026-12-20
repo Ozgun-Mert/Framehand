@@ -27,7 +27,8 @@ crates/
 
 Planned crates and folders, added in their milestones:
 
-- `spikes/` (M0): throwaway experiments, each with a short `FINDINGS.md`.
+- `spikes/` (M0, present): throwaway experiments in their own workspace, each
+  with a `FINDINGS.md`. See `spikes/README.md`.
 - `crates/framehand-mcp` and `crates/framehand-cli` (M2).
 - `app/` (M4): the Tauri 2 app with the React UI.
 

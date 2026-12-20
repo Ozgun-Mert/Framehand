@@ -1,0 +1,80 @@
+name: Spikes
+
+# M0 spikes: build and test on Linux and Windows. On Windows, also run the
+# FFmpeg round trip and upload the spike programs (with ffmpeg) as an artifact.
+
+on:
+  pull_request:
+    paths: ["spikes/**", ".github/workflows/spikes.yml"]
+  push:
+    branches: [main]
+    paths: ["spikes/**", ".github/workflows/spikes.yml"]
+
+jobs:
+  spikes:
+    name: Spikes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # SHA-256 repository: clone by branch name (see ci.yml).
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          git clone --depth 1 --branch "$BRANCH" "https://x-access-token:${TOKEN}@github.com/${REPO}.git" .
+          git log -1 --format='%H %s'
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            librsvg2-dev libxdo-dev libssl-dev ffmpeg mesa-vulkan-drivers
+      - name: FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spikes
+      - name: Format and lint
+        working-directory: spikes
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        working-directory: spikes
+        run: cargo test --workspace
+      - name: Build release
+        working-directory: spikes
+        run: cargo build --release --workspace
+      - name: FFmpeg round trip demo
+        working-directory: spikes
+        run: ./target/release/fh-spike-ffmpeg roundtrip --size 1920x1080 --frames 120
+      - name: 2D render demo
+        working-directory: spikes
+        run: ./target/release/fh-spike-render render-out || echo "no GPU adapter on this runner"
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p dist/framehand-spikes
+          cp spikes/target/release/*.exe dist/framehand-spikes/
+          # Copy the real binaries, not Chocolatey's shims on PATH.
+          bin=/c/ProgramData/chocolatey/lib/ffmpeg/tools/ffmpeg/bin
+          cp "$bin/ffmpeg.exe" "$bin/ffprobe.exe" dist/framehand-spikes/
+          cp spikes/README.md dist/framehand-spikes/
+          ls dist/framehand-spikes
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: framehand-spikes-windows
+          path: dist/framehand-spikes

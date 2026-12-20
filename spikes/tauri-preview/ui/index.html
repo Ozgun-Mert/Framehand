@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Framehand preview spike</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14162b; color: #e8e8f0; font: 13px system-ui, sans-serif; overflow: hidden; }
+  .bar { height: 48px; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: #1e2140; box-sizing: border-box; }
+  .bar b { color: #ff7a59; }
+  .stats { font-family: ui-monospace, monospace; color: #b8bcd8; }
+  .stage { position: absolute; top: 48px; bottom: 160px; left: 0; right: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+  canvas { max-width: 100%; max-height: 100%; }
+  .timeline { position: absolute; left: 0; right: 0; bottom: 0; height: 160px; background: #1a1c33; padding: 12px 16px; box-sizing: border-box; }
+  .track { height: 32px; margin: 6px 0; background: #23264a; position: relative; border-radius: 4px; }
+  .clip { position: absolute; top: 3px; bottom: 3px; border-radius: 3px; background: #4b5bd6; }
+  .clip.a { background: #2f9e7a; }
+  select, button { background: #2a2e57; color: inherit; border: 1px solid #3b4070; border-radius: 4px; padding: 3px 6px; }
+  body.native-top .stage, body.native-top .timeline { display: none; }
+  body.native-bottom .bar, body.native-bottom .stage { display: none; }
+  body.native-bottom .timeline { top: 0; height: auto; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>Framehand</b>
+  <span id="mode"></span>
+  <label id="sizeBox">Size
+    <select id="size">
+      <option value="640x360">640x360</option>
+      <option value="960x540">960x540</option>
+      <option value="1280x720" selected>1280x720</option>
+      <option value="1920x1080">1920x1080</option>
+    </select>
+  </label>
+  <span class="stats" id="stats">starting…</span>
+</div>
+<div class="stage"><canvas id="c" width="1280" height="720"></canvas></div>
+<div class="timeline">
+  <div class="stats" id="tstats"></div>
+  <div class="track"><div class="clip" style="left:2%;width:30%"></div><div class="clip" style="left:34%;width:22%"></div></div>
+  <div class="track"><div class="clip a" style="left:2%;width:54%"></div></div>
+  <div class="track"><div class="clip" style="left:10%;width:12%"></div></div>
+</div>
+<script>
+const MODE = window.FH_MODE || 'stream';
+document.body.className = MODE;
+document.getElementById('mode').textContent =
+  MODE === 'stream' ? 'stream mode: frames over a custom protocol into <canvas>' : 'native mode: wgpu draws into the window';
+// WebView2 (Windows) and Android map custom protocols to http://<scheme>.localhost.
+const BASE = /Windows|Android/.test(navigator.userAgent) ? 'http://fhframe.localhost' : 'fhframe://localhost';
+const statsEl = document.getElementById(MODE === 'native-bottom' ? 'tstats' : 'stats');
+
+async function pollStats(extra) {
+  try {
+    const s = await (await fetch(BASE + '/stats')).json();
+    const base = `${s.adapter || '?'} | ${s.width}x${s.height} | renderer ${s.render_fps.toFixed(1)} fps | ` +
+      (s.mode === 'native' ? `worst frame ${s.gpu_ms.toFixed(1)} ms` : `gpu ${s.gpu_ms.toFixed(1)} ms + readback ${s.readback_ms.toFixed(1)} ms`);
+    statsEl.textContent = base + (extra || '') + (s.error ? ` | ERROR: ${s.error}` : '');
+  } catch (e) { statsEl.textContent = 'stats error: ' + e; }
+}
+
+if (MODE === 'stream') {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let [w, h] = [1280, 720];
+  document.getElementById('size').onchange = (e) => { [w, h] = e.target.value.split('x').map(Number); };
+  let shown = 0, lastId = 0, latSum = 0, fetchSum = 0, bytes = 0, t0 = performance.now(), extra = '';
+  async function loop() {
+    const f0 = performance.now();
+    try {
+      const r = await fetch(`${BASE}/frame?w=${w}&h=${h}`);
+      if (r.status === 200) {
+        const id = Number(r.headers.get('x-frame-id'));
+        const fw = Number(r.headers.get('x-width')), fh = Number(r.headers.get('x-height'));
+        const buf = await r.arrayBuffer();
+        fetchSum += performance.now() - f0;
+        if (id !== lastId && buf.byteLength === fw * fh * 4) {
+          if (canvas.width !== fw) { canvas.width = fw; canvas.height = fh; }
+          ctx.putImageData(new ImageData(new Uint8ClampedArray(buf), fw, fh), 0, 0);
+          latSum += Date.now() - Number(r.headers.get('x-rendered-at'));
+          bytes += buf.byteLength; shown++; lastId = id;
+        }
+      }
+    } catch (e) { extra = ' | fetch error: ' + e; }
+    const dt = performance.now() - t0;
+    if (dt >= 1000) {
+      extra = ` | shown ${(shown * 1000 / dt).toFixed(1)} fps | render→screen ${(latSum / Math.max(shown, 1)).toFixed(1)} ms` +
+        ` | fetch ${(fetchSum / Math.max(shown, 1)).toFixed(1)} ms | ${(bytes / dt / 1000).toFixed(0)} MB/s`;
+      pollStats(extra);
+      shown = 0; latSum = 0; fetchSum = 0; bytes = 0; t0 = performance.now();
+    }
+    requestAnimationFrame(loop);
+  }
+  loop();
+} else {
+  document.getElementById('sizeBox').style.display = 'none';
+  setInterval(pollStats, 1000);
+  pollStats();
+}
+</script>
+</body>
+</html>
