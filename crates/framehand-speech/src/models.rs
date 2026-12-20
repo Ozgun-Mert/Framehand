@@ -75,7 +75,14 @@ pub fn whisper_model(
     }
     std::fs::create_dir_all(&dir)?;
     let url = format!("{WHISPER_MODEL_URL}{name}");
-    let resp = ureq::get(&url)
+    // The system's TLS (SChannel on Windows) and its own root certificates.
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
+    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(tls).build().into();
+    let resp = agent
+        .get(&url)
         .call()
         .map_err(|e| SpeechError::Download(format!("{url}: {e}")))?;
     let total = resp
