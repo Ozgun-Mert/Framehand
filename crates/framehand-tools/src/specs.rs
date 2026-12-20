@@ -26,6 +26,14 @@ fn video() -> Value {
     json!({"type": "string", "description": "Video id (vid_...). See project_overview."})
 }
 
+fn style_id() -> Value {
+    json!({"type": "string", "description": "Text style id from the style kit (memory_get style_kit). Default: the kit's title or caption style. Prefer this to raw style values."})
+}
+
+fn memory_kind() -> Value {
+    json!({"type": "string", "enum": ["character", "style_kit", "editing_style", "story", "facts", "recipe"]})
+}
+
 fn expect_rev() -> Value {
     json!({"type": "integer", "description": "Revision of the item you last read. If someone changed it since, the call fails and you should read it again."})
 }
@@ -122,6 +130,7 @@ pub fn all() -> Vec<ToolSpec> {
                 "at": time("Start."),
                 "duration": time("Length."),
                 "track": {"type": "string", "description": "Default: a 'Titles' track on top (created if needed)."},
+                "style_id": style_id(),
                 "style": style,
                 "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                 "fade": time("Fade in and out length (default none).")
@@ -165,6 +174,7 @@ pub fn all() -> Vec<ToolSpec> {
                 "segments": {"type": "array", "items": {"type": "object", "properties": {
                     "text": {"type": "string"}, "start": time("Start."), "end": time("End.")
                 }, "required": ["text", "start", "end"]}},
+                "style_id": style_id(),
                 "style": style,
                 "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
             }), &["video", "segments"]),
@@ -271,6 +281,92 @@ pub fn all() -> Vec<ToolSpec> {
             read_only: false,
         },
         ToolSpec {
+            name: "memory_get",
+            description: "Project memory: with no kind, a summary with ids (characters, style kit, recipes...). With kind (and id), the full JSON. Reads the version the video is pinned to when video is given.",
+            schema: obj(json!({"kind": memory_kind(), "id": {"type": "string"}, "video": video(), "version": {"type": "string", "description": "e.g. v3"}}), &[]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "memory_propose_update",
+            description: "Propose a change to project memory (a character, the style kit, a recipe...). The user accepts it in Framehand unless they turned on auto-approve. Use when the user wants a change kept for future videos; for a one-off, just edit this video. value: the whole new entry (null removes a character or recipe).",
+            schema: obj(json!({"kind": memory_kind(), "id": {"type": "string", "description": "Character or recipe id (lower case, e.g. mira)."}, "value": {}, "reason": {"type": "string"}}), &["kind", "value", "reason"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "memory_pin",
+            description: "Move a video to another memory version (default: the latest), e.g. after an accepted memory change it should use.",
+            schema: obj(json!({"video": video(), "version": {"type": "string", "description": "\"latest\" or v3."}}), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "character_place",
+            description: "Put a code-drawn character (SVG rig from memory) on screen in a pose. Same parts every time, so it always looks the same.",
+            schema: obj(json!({
+                "video": video(), "character": {"type": "string"}, "pose": {"type": "string", "description": "Default: the rig's default pose."},
+                "at": time("Start."), "duration": time("Length."),
+                "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                "scale": {"type": "number"}, "track": {"type": "string"}
+            }), &["video", "character", "at", "duration"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "character_lipsync",
+            description: "Make a character item's mouth move with an audio clip (needs mouth shapes closed and open in the rig).",
+            schema: obj(json!({"video": video(), "id": {"type": "string", "description": "The character item (chr_...)."}, "audio": {"type": "string", "description": "The audio or video clip (clip_...)."}, "expect_rev": expect_rev()}), &["video", "id", "audio"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "voice_tts",
+            description: "Speak text with a local voice (Kokoro) onto a 'Voice' track. With character, uses that character's voice from memory; lipsync: true also moves its mouth if it's on screen then.",
+            schema: obj(json!({
+                "video": video(), "text": {"type": "string"}, "at": time("Start (default: the end of the video)."),
+                "character": {"type": "string"}, "voice": {"type": "string", "description": "Kokoro voice, e.g. af_heart (when no character)."},
+                "speed": {"type": "number"}, "lipsync": {"type": "boolean"}
+            }), &["video", "text"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "recipe_apply",
+            description: "Start a video from a recipe in memory: sets its format and returns the steps to follow.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}}), &["video", "id"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "music_add",
+            description: "Add licensed music from the project (media tagged music, picked by mood tag) under the whole video, looped to length, ducked under speech by default.",
+            schema: obj(json!({
+                "video": video(), "media": {"type": "string"}, "mood": {"type": "string"},
+                "at": time("Start (default 0)."), "duration": time("Length (default: to the end)."),
+                "volume": {"type": "number", "description": "Linear gain (default 0.5, about -6 dB)."},
+                "duck": {"type": "boolean"}
+            }), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "audio_duck",
+            description: "Lower the music wherever other tracks have sound (speech, effects). Run again after changing the edit.",
+            schema: obj(json!({"video": video(), "track": {"type": "string", "description": "Music track (default: the one named Music)."}, "volume": {"type": "number"}, "ducked_volume": {"type": "number", "description": "Linear gain under speech (default 0.125, about -18 dB)."}}), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "media_transcribe",
+            description: "Speech-to-text (whisper, on this computer) of a media item, with times in media seconds. Use for cut decisions. The first use downloads the speech model (about 150 MB).",
+            schema: obj(json!({"media": {"type": "string"}, "language": {"type": "string", "description": "e.g. en, de, tr (default: detect)."}}), &["media"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "captions_generate",
+            description: "Transcribe what the video says (whisper) and add timed captions in the kit's caption style. The first use downloads the speech model (about 150 MB).",
+            schema: obj(json!({"video": video(), "language": {"type": "string"}, "style_id": style_id(), "style": style.clone(), "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}}), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "deep_check_run",
+            description: "Visual check: renders a few key frames plus each on-screen character's reference, and lists the style kit, for you to compare. Costs image tokens: use only when the user turned deep check on or asks.",
+            schema: obj(json!({"video": video(), "count": {"type": "integer", "description": "Frames, 1 to 6 (default 4)."}}), &["video"]),
+            read_only: true,
+        },
+        ToolSpec {
             name: "render_frames",
             description: "Render frames of the video as small images, to check your edit visually. Costs tokens: ask for few, small frames.",
             schema: obj(json!({
@@ -292,8 +388,8 @@ pub fn all() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "validate_run",
-            description: "Check the video for problems: black gaps, missing media, clips running past their media, text that may not fit, empty timeline. Run before you finish.",
-            schema: obj(json!({"video": video()}), &["video"]),
+            description: "Rule checks: black gaps, missing media, clips past their media, text outside the safe area or off the style kit (fonts, colours), characters and poses missing from memory, letterboxing. With audio: true also measures loudness and peaks of the mix (takes a few seconds). Run before you finish.",
+            schema: obj(json!({"video": video(), "audio": {"type": "boolean"}}), &["video"]),
             read_only: true,
         },
         ToolSpec {
@@ -317,7 +413,7 @@ pub fn all() -> Vec<ToolSpec> {
 
 /// Guidance sent to MCP clients at connection (plan 6.2, short version).
 pub const INSTRUCTIONS: &str = "Framehand is a video editor you drive with tools. Workflow: \
-1) project_overview, then timeline_summary for the video you work on. \
+1) project_overview (it lists the project memory: characters, style kit, recipes), then timeline_summary for the video you work on. Use memory ids (style_id, character ids, recipes) rather than raw colours and fonts, so videos stay consistent. If the user overrides memory, do it for this video and ask whether to keep it (memory_propose_update). \
 2) Inspect media with media_inspect (contact sheets, silences); you never get raw video. \
 3) Plan the edit briefly, then use the tools; each write tool is one undo step. \
 4) Refer to items by id; pass expect_rev when changing something you read earlier. If a call says the item changed since you read it, read it again. \

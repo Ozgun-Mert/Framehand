@@ -27,6 +27,9 @@ Usage:
   framehand init --name NAME [--in DIR] [--format landscape|vertical|square] [--fps N]
   framehand tools [NAME]            list the tools, or show one tool's arguments
   framehand mcp [--project DIR]     run the MCP server on stdin/stdout
+  framehand memory [show|proposals|accept ID|reject ID|commit]
+  framehand memory set KIND [--id ID] --file FILE.json   (KIND: character,
+                                    style_kit, editing_style, story, facts, recipe)
   framehand <tool> [--project DIR] [--json '{...}'] [--key value ...]
 
 Examples:
@@ -203,6 +206,65 @@ fn mcp(mut a: Args) -> Result<String, String> {
     Ok(String::new())
 }
 
+/// Memory commands, run as you (the user), not as an agent.
+fn memory(mut a: Args) -> Result<String, String> {
+    let root = project_dir(&mut a);
+    let mut ws = Workspace::open(&root, Author::User).map_err(|e| e.to_string())?;
+    let sub = a.words.first().cloned().unwrap_or_else(|| "show".into());
+    match sub.as_str() {
+        "show" => ws
+            .call("memory_get", &json!({}))
+            .map(|o| o.text)
+            .map_err(|e| e.to_string()),
+        "proposals" => {
+            let list = ws.memory_proposals().map_err(|e| e.to_string())?;
+            if list.is_empty() {
+                return Ok("no proposals".into());
+            }
+            Ok(list
+                .iter()
+                .map(|p| {
+                    format!(
+                        "{} {:?} {:?} {} by {}: {}",
+                        p.id, p.status, p.change.kind, p.change.id, p.by, p.reason
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
+        "accept" | "reject" => {
+            let id = a.words.get(1).ok_or("give the proposal id (prop_...)")?;
+            ws.memory_decide(id, sub == "accept")
+                .map_err(|e| e.to_string())
+        }
+        "commit" => ws.memory_commit().map_err(|e| e.to_string()),
+        "set" => {
+            let kind = a
+                .words
+                .get(1)
+                .ok_or("give the kind, e.g. character")?
+                .clone();
+            let file = a
+                .take_str("file")
+                .ok_or("give --file with the JSON (or text for story)")?;
+            let raw = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+            let value = if kind == "story" {
+                Value::String(raw)
+            } else {
+                serde_json::from_str(&raw).map_err(|e| format!("{file}: {e}"))?
+            };
+            let mut args = json!({"kind": kind, "value": value, "reason": "set by the user"});
+            if let Some(id) = a.take_str("id") {
+                args["id"] = json!(id);
+            }
+            ws.call("memory_propose_update", &args)
+                .map(|o| o.text)
+                .map_err(|e| e.to_string())
+        }
+        other => Err(format!("unknown memory command {other}")),
+    }
+}
+
 fn run_tool(name: &str, mut a: Args) -> Result<String, String> {
     if !specs::all().iter().any(|s| s.name == name) {
         return Err(format!(
@@ -255,6 +317,7 @@ fn main() -> ExitCode {
         Some("init") => init(a),
         Some("tools") => tools(&a),
         Some("mcp") => mcp(a),
+        Some("memory") => memory(a),
         Some(tool) => {
             if a.opts.iter().any(|(k, _)| k == "help") {
                 tools(&Args {

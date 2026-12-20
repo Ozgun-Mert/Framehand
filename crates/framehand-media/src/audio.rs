@@ -16,6 +16,27 @@ pub struct AudioPiece {
     pub duration_secs: f64,
     /// Linear gain.
     pub gain: f64,
+    /// Gain changes over the piece: (seconds from the piece's start, linear
+    /// gain), sorted. Linear between points; empty means `gain` throughout.
+    pub envelope: Vec<(f64, f64)>,
+}
+
+/// An FFmpeg `volume` expression for a gain envelope (t = seconds).
+fn envelope_expr(points: &[(f64, f64)]) -> String {
+    let mut expr = format!("{:.6}", points.last().map(|p| p.1).unwrap_or(1.0));
+    for w in points.windows(2).rev() {
+        let ((t0, g0), (t1, g1)) = (w[0], w[1]);
+        let seg = if (t1 - t0).abs() < 1e-9 {
+            format!("{g1:.6}")
+        } else {
+            format!("{g0:.6}+({g1:.6}-{g0:.6})*(t-{t0:.6})/({t1:.6}-{t0:.6})")
+        };
+        expr = format!("if(lt(t,{t1:.6}),{seg},{expr})");
+    }
+    if let Some((t0, g0)) = points.first() {
+        expr = format!("if(lt(t,{t0:.6}),{g0:.6},{expr})");
+    }
+    expr
 }
 
 /// Mix pieces into one 16-bit stereo WAV of exactly `total_secs`.
@@ -49,10 +70,17 @@ pub fn mix_audio(
     let mut labels = vec!["[0:a]".to_string()];
     for (i, p) in pieces.iter().enumerate() {
         let delay_ms = (p.at_secs * 1000.0).round().max(0.0) as i64;
+        let volume = if p.envelope.len() >= 2 {
+            format!("volume='{}':eval=frame", envelope_expr(&p.envelope))
+        } else {
+            format!(
+                "volume={:.6}",
+                p.envelope.first().map(|e| e.1).unwrap_or(p.gain)
+            )
+        };
         graph.push_str(&format!(
-            "[{n}:a]aresample={sample_rate},aformat=channel_layouts=stereo,volume={g:.6},adelay={d}|{d}[a{i}];",
+            "[{n}:a]aresample={sample_rate},aformat=channel_layouts=stereo,asetpts=N/SR/TB,{volume},adelay={d}|{d}[a{i}];",
             n = i + 1,
-            g = p.gain,
             d = delay_ms
         ));
         labels.push(format!("[a{i}]"));
@@ -197,4 +225,105 @@ pub fn detect_silences(
         spans.push((s + from_secs, from_secs + duration_secs));
     }
     Ok(spans)
+}
+
+/// Loudness of a file (EBU R128): integrated LUFS and true peak in dBTP.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Loudness {
+    pub integrated_lufs: f64,
+    pub true_peak_db: f64,
+}
+
+pub fn loudness(sc: &Sidecar, path: &Path) -> MediaResult<Loudness> {
+    let out = sc
+        .command(&sc.ffmpeg)
+        .args(["-hide_banner", "-nostdin", "-v", "info", "-i"])
+        .arg(path)
+        .args([
+            "-map",
+            "0:a:0",
+            "-af",
+            "ebur128=peak=true:framelog=quiet",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()?;
+    if !out.status.success() {
+        return Err(MediaError::Tool {
+            tool: "ffmpeg",
+            stderr: String::from_utf8_lossy(&out.stderr).into(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stderr);
+    // The summary comes last: "I: -16.2 LUFS" ... "Peak: -1.3 dBFS".
+    let summary = &text[text.rfind("Summary:").unwrap_or(0)..];
+    let find = |key: &str| -> Option<f64> {
+        let line = summary.lines().find(|l| l.trim_start().starts_with(key))?;
+        let rest = line.trim_start()[key.len()..].trim();
+        let num = rest.split_whitespace().next()?;
+        if num.contains("inf") {
+            return Some(f64::NEG_INFINITY);
+        }
+        num.parse().ok()
+    };
+    match (find("I:"), find("Peak:")) {
+        (Some(i), Some(p)) => Ok(Loudness {
+            integrated_lufs: i,
+            true_peak_db: p,
+        }),
+        _ => Err(MediaError::Invalid(
+            "could not read the loudness summary".into(),
+        )),
+    }
+}
+
+/// Mono float samples of a file's audio at `rate` Hz (for speech-to-text and
+/// lip-sync). `range` is (start, length) in seconds; None reads it all.
+pub fn decode_audio_mono(
+    sc: &Sidecar,
+    path: &Path,
+    range: Option<(f64, f64)>,
+    rate: u32,
+) -> MediaResult<Vec<f32>> {
+    let mut c = sc.ffmpeg();
+    if let Some((from, len)) = range {
+        c.args(["-ss", &ts(from), "-t", &ts(len)]);
+    }
+    let rate = rate.to_string();
+    let out = c
+        .arg("-i")
+        .arg(path)
+        .args([
+            "-map", "0:a:0", "-ac", "1", "-ar", &rate, "-f", "f32le", "pipe:1",
+        ])
+        .output()?;
+    if !out.status.success() {
+        return Err(MediaError::Tool {
+            tool: "ffmpeg",
+            stderr: String::from_utf8_lossy(&out.stderr).into(),
+        });
+    }
+    Ok(out
+        .stdout
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
+        .collect())
+}
+
+#[cfg(test)]
+mod envelope_tests {
+    use super::envelope_expr;
+
+    #[test]
+    fn piecewise_linear() {
+        let e = envelope_expr(&[(0.0, 1.0), (1.0, 0.25), (2.0, 0.25), (2.5, 1.0)]);
+        assert!(
+            e.starts_with("if(lt(t,0.000000),1.000000,if(lt(t,1.000000),"),
+            "{e}"
+        );
+        assert!(e.ends_with("1.000000))))"), "{e}");
+    }
 }

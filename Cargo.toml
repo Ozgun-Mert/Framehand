@@ -4,6 +4,7 @@ members = [
     "crates/framehand-core",
     "crates/framehand-media",
     "crates/framehand-render",
+    "crates/framehand-speech",
     "crates/framehand-tools",
     "crates/framehand-mcp",
     "crates/framehand-cli",
@@ -20,6 +21,7 @@ repository = "https://github.com/Ozgun-Mert/Framehand"
 framehand-core = { path = "crates/framehand-core" }
 framehand-media = { path = "crates/framehand-media" }
 framehand-render = { path = "crates/framehand-render" }
+framehand-speech = { path = "crates/framehand-speech" }
 framehand-tools = { path = "crates/framehand-tools" }
 framehand-mcp = { path = "crates/framehand-mcp" }
 thiserror = "2"

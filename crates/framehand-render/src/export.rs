@@ -62,10 +62,50 @@ pub fn audio_plan(tl: &Timeline, src: &dyn FrameSource) -> Vec<AudioPiece> {
                 at_secs: fps.frames_to_secs(p.range.start),
                 duration_secs: fps.frames_to_secs(p.range.duration),
                 gain: c.volume.at(0).max(0.0),
+                envelope: gain_envelope(&c.volume, fps, p.range.duration),
             });
         }
     }
     out
+}
+
+/// Volume keyframes as (seconds, gain) points. Linear segments map directly;
+/// held and eased segments are approximated with extra points.
+pub fn gain_envelope(
+    volume: &framehand_core::prop::Prop<f64>,
+    fps: framehand_core::Rational,
+    duration: framehand_core::Frames,
+) -> Vec<(f64, f64)> {
+    use framehand_core::prop::{Easing, Prop};
+    let Prop::Animated { keyframes } = volume else {
+        return vec![];
+    };
+    let secs = |f: framehand_core::Frames| fps.frames_to_secs(f);
+    let mut pts: Vec<(f64, f64)> = vec![];
+    for (i, k) in keyframes.iter().enumerate() {
+        if k.t > duration {
+            break;
+        }
+        pts.push((secs(k.t), k.v.max(0.0)));
+        let Some(next) = keyframes.get(i + 1) else {
+            continue;
+        };
+        match k.easing {
+            Easing::Linear => {}
+            Easing::Hold => {
+                // Step just before the next keyframe.
+                let t = secs(next.t) - 1e-4;
+                pts.push((t.max(secs(k.t)), k.v.max(0.0)));
+            }
+            _ => {
+                for j in 1..8 {
+                    let f = k.t + (next.t - k.t) * j / 8;
+                    pts.push((secs(f), volume.at(f).max(0.0)));
+                }
+            }
+        }
+    }
+    pts
 }
 
 /// Render and encode. `progress(done, total)` returns false to cancel.

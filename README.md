@@ -26,6 +26,11 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
   layer (`framehand tools` lists them). Add it to Claude Code with
   `claude mcp add framehand -- framehand mcp --project <folder>`.
 
+- M3 harness and memory: versioned project memory (characters with SVG rigs,
+  style kit, editing style, story, recipes), rule checks and a deep check,
+  speech-to-text with whisper, Kokoro voices with lip-sync, and music that
+  ducks under speech.
+
 `docs/TRY-IT.md` shows what to run, including on Windows.
 
 ## Building

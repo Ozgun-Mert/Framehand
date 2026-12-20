@@ -1,0 +1,20 @@
+[package]
+name = "framehand-speech"
+description = "Framehand speech: whisper speech-to-text (built in) and text-to-speech engines run as separate programs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+framehand-media.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# whisper.cpp bindings (Unlicense; whisper.cpp itself is MIT).
+whisper-rs = "0.16"
+# Model download on first use (MIT OR Apache-2.0).
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+
+[dev-dependencies]
+tempfile.workspace = true

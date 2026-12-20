@@ -1,0 +1,31 @@
+{
+  "fonts": [
+    "Inter"
+  ],
+  "colors": {
+    "brand": "#ff8800",
+    "ink": "#ffffff",
+    "box": "#000000"
+  },
+  "text_styles": {
+    "brand.title": {
+      "font": "Inter",
+      "size": 96,
+      "weight": 700,
+      "color": "#ff8800",
+      "max_width": 900
+    },
+    "brand.caption": {
+      "font": "Inter",
+      "size": 56,
+      "weight": 700,
+      "color": "#ffffff",
+      "background": "#000000b3",
+      "padding": 18,
+      "max_width": 900
+    }
+  },
+  "caption_style": "brand.caption",
+  "title_style": "brand.title",
+  "safe_margin": 0.05
+}

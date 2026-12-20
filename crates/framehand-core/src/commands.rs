@@ -55,6 +55,9 @@ pub enum Edge {
     End,
 }
 
+// `Place` carries a whole item. Commands are short-lived and few, so the
+// size difference doesn't matter and boxing would only make them harder to build.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Command {
@@ -154,6 +157,10 @@ pub enum Command {
     SetFormat {
         width: u32,
         height: u32,
+    },
+    /// Pin the video to a project memory version (`"v3"`), or unpin it.
+    PinMemory {
+        version: Option<String>,
     },
 }
 
@@ -870,6 +877,14 @@ pub(crate) fn apply(tl: &mut Timeline, cmd: &Command, ctx: &mut Ctx) -> EditResu
             }
             tl.format.width = *width;
             tl.format.height = *height;
+        }
+        Command::PinMemory { version } => {
+            if let Some(v) = version {
+                if crate::memory::parse_version(v).is_none() {
+                    return invalid(format!("bad memory version {v} (use v1, v2...)"));
+                }
+            }
+            tl.memory_version = version.clone();
         }
     }
     Ok(())

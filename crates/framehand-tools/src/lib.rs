@@ -2,6 +2,7 @@
 //! `framehand` CLI both call [`Workspace::call`], and the in-app agent will
 //! too, so anything one surface can do, the others can (plan section 4 rule).
 
+mod m3;
 pub mod specs;
 pub mod timearg;
 mod validate;
@@ -542,18 +543,41 @@ impl Workspace {
                     before.id
                 )))
             }
+            "memory_get" => self.memory_get(args),
+            "memory_propose_update" => self.memory_propose_update(args),
+            "memory_pin" => self.memory_pin(args),
+            "character_place" => self.character_place(args),
+            "character_lipsync" => self.character_lipsync(args),
+            "voice_tts" => self.voice_tts(args),
+            "recipe_apply" => self.recipe_apply(args),
+            "music_add" => self.music_add(args),
+            "audio_duck" => self.audio_duck(args),
+            "media_transcribe" => self.media_transcribe(args),
+            "captions_generate" => self.captions_generate(args),
+            "deep_check_run" => self.deep_check_run(args),
             "render_frames" => self.render_frames(args),
             "render_contact_sheet" => self.render_contact_sheet(args),
             "validate_run" => {
                 let video = s(args, "video")?;
                 let tl = self.timeline(video)?;
                 let media = self.project.media()?;
-                let issues = validate::run(&tl, &media);
-                Ok(Output::text(if issues.is_empty() {
+                let memory = self.pinned_memory(&tl)?;
+                let mut issues = validate::run(&tl, &media, &memory);
+                let mut note = String::new();
+                if b(args, "audio") && tl.duration() > 0 {
+                    let (more, summary) = self.audio_checks(&tl)?;
+                    issues.extend(more);
+                    note = summary;
+                }
+                let mut text = if issues.is_empty() {
                     "no problems found".to_string()
                 } else {
                     format!("{} problem(s):\n{}", issues.len(), issues.join("\n"))
-                }))
+                };
+                if !note.is_empty() {
+                    text = format!("{text}\n{note}");
+                }
+                Ok(Output::text(text))
             }
             "render_export" => self.render_export(args),
             "jobs_status" => {
@@ -597,6 +621,8 @@ impl Workspace {
             f.fps,
             media.len()
         );
+        t.push_str(&self.memory_store().current()?.summary());
+        t.push('\n');
         if videos.is_empty() {
             t.push_str("no videos yet; use video_create\n");
         }
@@ -622,6 +648,7 @@ impl Workspace {
             Some("square") => (format.width, format.height) = (1080, 1080),
             Some(o) => return bad(format!("unknown format {o}")),
         }
+        let memory_version = self.memory_store().version()?;
         let tl = self.project.create_video(s(args, "name")?, Some(format))?;
         // Start with one video and one audio track.
         let id = tl.id.clone();
@@ -640,6 +667,11 @@ impl Workspace {
                     kind: TrackKind::Audio,
                     name: Some("A1".into()),
                     index: None,
+                },
+                // Pin the memory as it is now, so this video keeps rendering
+                // the same when memory changes later (plan P8).
+                Command::PinMemory {
+                    version: (memory_version > 0).then(|| format!("v{memory_version}")),
                 },
             ],
             vec![],
@@ -852,6 +884,13 @@ impl Workspace {
         serde_json::from_value(item).map_err(|e| ToolError::BadArgs(format!("style: {e}")))
     }
 
+    /// Record which kit style a text item came from.
+    fn tag_style(item: &mut Item, style_id: Option<String>) {
+        if let Item::Text(t) = item {
+            t.style_id = style_id;
+        }
+    }
+
     fn text_add(&mut self, args: &Value) -> ToolResult<Output> {
         let video = s(args, "video")?;
         let tl = self.timeline(video)?;
@@ -869,8 +908,14 @@ impl Workspace {
             None => Self::track_named(&tl, TrackKind::Video, "Titles", &mut cmds),
         };
         let size = (tl.format.width.min(tl.format.height) as f64 * 0.07).round();
-        let base = json!({"size": size, "weight": 700, "max_width": tl.format.width as f64 * 0.85});
-        let item = Self::text_item(
+        let style_id = self.style_id_for(&tl, args, false)?;
+        let base = match &style_id {
+            Some(id) => self.kit_style(&tl, id)?,
+            None => {
+                json!({"size": size, "weight": 700, "max_width": tl.format.width as f64 * 0.85})
+            }
+        };
+        let mut item = Self::text_item(
             arg(args, "style"),
             base,
             s(args, "text")?,
@@ -878,6 +923,7 @@ impl Workspace {
             pos(args)?,
             fade,
         )?;
+        Self::tag_style(&mut item, style_id);
         cmds.push(Command::Place {
             track,
             at,
@@ -903,6 +949,11 @@ impl Workspace {
         let size = (w.min(h) * 0.055).round();
         let base = json!({"size": size, "weight": 700, "color": "#ffffff", "background": "#000000b3",
             "padding": (size * 0.35).round(), "max_width": w * 0.8, "line_height": 1.15});
+        let style_id = self.style_id_for(&tl, args, true)?;
+        let base = match &style_id {
+            Some(id) => self.kit_style(&tl, id)?,
+            None => base,
+        };
         let position = pos(args)?.unwrap_or([0.0, (h * (if h > w { 0.22 } else { 0.33 })).round()]);
         let mut cmds = vec![];
         let track = Self::track_named(&tl, TrackKind::Video, "Captions", &mut cmds);
@@ -918,7 +969,7 @@ impl Workspace {
             if end <= start {
                 return bad(format!("segment {i}: end must be after start"));
             }
-            let item = Self::text_item(
+            let mut item = Self::text_item(
                 arg(args, "style"),
                 base.clone(),
                 text,
@@ -926,6 +977,7 @@ impl Workspace {
                 Some(position),
                 None,
             )?;
+            Self::tag_style(&mut item, style_id.clone());
             cmds.push(Command::Place {
                 track: track.clone(),
                 at: start,
@@ -1151,11 +1203,6 @@ impl Workspace {
         )))
     }
 
-    fn sources(&mut self, mode: Mode) -> ToolResult<MediaSource> {
-        let sc = self.sidecar()?;
-        Ok(MediaSource::for_project(&self.project, sc, mode)?)
-    }
-
     fn render_frames(&mut self, args: &Value) -> ToolResult<Output> {
         let video = s(args, "video")?;
         let tl = self.timeline(video)?;
@@ -1172,7 +1219,7 @@ impl Workspace {
             .clamp(64, 1280) as u32;
         let height =
             ((width as u64 * tl.format.height as u64 / tl.format.width as u64) as u32).max(2) & !1;
-        let mut src = self.sources(Mode::Preview)?;
+        let mut src = self.sources_for(&tl, Mode::Preview)?;
         let mut out = Output::default();
         let mut lines = vec![];
         for t in &times {
@@ -1221,7 +1268,7 @@ impl Workspace {
             ((tw as u64 * tl.format.height as u64 / tl.format.width as u64) as u32).max(2) & !1;
         let n = cols * rows;
         let mut sheet = framehand_media::RgbaImage::new(tw * cols, th * rows);
-        let mut src = self.sources(Mode::Preview)?;
+        let mut src = self.sources_for(&tl, Mode::Preview)?;
         let mut frames = vec![];
         for i in 0..n {
             let frame = from + ((to - from) as f64 * (i as f64 + 0.5) / n as f64) as Frames;
@@ -1273,10 +1320,13 @@ impl Workspace {
             preset.extension()
         ));
         let out2 = out.clone();
+        let memory = self.pinned_memory(&tl)?;
         let id = self.jobs.submit("export", &format!("export {video}"), move |p| {
             let project = Project::open(&root).map_err(|e| e.to_string())?;
             let mut comp = Compositor::new().map_err(|e| e.to_string())?;
-            let mut src = MediaSource::for_project(&project, sc.clone(), Mode::Export).map_err(|e| e.to_string())?;
+            let mut src = MediaSource::for_project(&project, sc.clone(), Mode::Export)
+                .map_err(|e| e.to_string())?
+                .with_memory(&memory);
             let opts = framehand_render::ExportOptions { preset, range: None };
             let r = framehand_render::export(&mut comp, &tl, &mut src, &sc, &out2, &opts, &mut |d, t| {
                 p.set(d as f32 / t.max(1) as f32, format!("frame {d}/{t}"));

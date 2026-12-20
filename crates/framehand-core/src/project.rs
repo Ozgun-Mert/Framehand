@@ -42,7 +42,7 @@ fn io<T>(path: &Path, r: std::io::Result<T>) -> StoreResult<T> {
     })
 }
 
-fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> StoreResult<T> {
+pub(crate) fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> StoreResult<T> {
     let bytes = io(path, std::fs::read(path))?;
     serde_json::from_slice(&bytes).map_err(|source| StoreError::Json {
         path: path.to_path_buf(),

@@ -69,6 +69,16 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: GPU adapter
         run: cargo run -q -p framehand-render --bin fh-render -- info || true
+      # Speech-to-text test: a known recording and the small whisper model,
+      # downloaded by Framehand itself as on first use.
+      - name: Speech sample
+        shell: bash
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/jfk.wav" \
+            https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav
+          echo "FRAMEHAND_TEST_SPEECH_WAV=$RUNNER_TEMP/jfk.wav" >> "$GITHUB_ENV"
+          echo "FRAMEHAND_WHISPER_MODEL=ggml-tiny.bin" >> "$GITHUB_ENV"
+          echo "FRAMEHAND_MODELS_DIR=$RUNNER_TEMP/models" >> "$GITHUB_ENV"
       - run: cargo test --workspace -- --nocapture
         env:
           RUST_BACKTRACE: "1"

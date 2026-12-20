@@ -4,6 +4,7 @@
 
 use crate::{RenderError, RenderResult};
 use framehand_core::media::{MediaKind, MediaRecord};
+use framehand_core::memory::{Character, Memory};
 use framehand_core::project::Project;
 use framehand_core::Rational;
 use framehand_media::{decode_frame, decode_image, FrameReader, RgbaImage, Sidecar};
@@ -19,6 +20,10 @@ pub trait FrameSource {
     fn svg(&mut self, id: &str) -> RenderResult<Arc<String>>;
     /// Absolute path of a media file (for audio mixing).
     fn path(&self, id: &str) -> Option<PathBuf>;
+    /// A character from the project memory version the timeline is pinned to.
+    fn character(&self, id: &str) -> RenderResult<Arc<Character>> {
+        Err(RenderError::Missing(format!("character {id}")))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +43,7 @@ pub struct MediaSource {
     readers: HashMap<String, FrameReader>,
     stills: HashMap<String, Arc<RgbaImage>>,
     svgs: HashMap<String, Arc<String>>,
+    characters: HashMap<String, Arc<Character>>,
     cache: VecDeque<((String, i64), Arc<RgbaImage>)>,
     pub cache_frames: usize,
 }
@@ -67,6 +73,7 @@ impl MediaSource {
             readers: HashMap::new(),
             stills: HashMap::new(),
             svgs: HashMap::new(),
+            characters: HashMap::new(),
             cache: VecDeque::new(),
             cache_frames: 24,
         }
@@ -85,6 +92,16 @@ impl MediaSource {
                 (m, p)
             }),
         ))
+    }
+
+    /// Use the characters of this memory version (the timeline's pin).
+    pub fn with_memory(mut self, memory: &Memory) -> Self {
+        self.characters = memory
+            .characters
+            .iter()
+            .map(|(k, v)| (k.clone(), Arc::new(v.clone())))
+            .collect();
+        self
     }
 
     pub fn sidecar(&self) -> &Sidecar {
@@ -109,6 +126,14 @@ impl FrameSource for MediaSource {
 
     fn path(&self, id: &str) -> Option<PathBuf> {
         self.paths.get(id).cloned()
+    }
+
+    fn character(&self, id: &str) -> RenderResult<Arc<Character>> {
+        self.characters.get(id).cloned().ok_or_else(|| {
+            RenderError::Missing(format!(
+                "character {id} is not in the memory version this video uses"
+            ))
+        })
     }
 
     fn picture(&mut self, id: &str, index: i64) -> RenderResult<Arc<RgbaImage>> {
