@@ -60,6 +60,9 @@ pub enum Edge {
 pub enum Command {
     /// Add a track (on top of the stack unless `index` says otherwise).
     AddTrack {
+        /// Id for the new track; generated when absent.
+        #[serde(default)]
+        id: Option<String>,
         kind: TrackKind,
         #[serde(default)]
         name: Option<String>,
@@ -145,6 +148,12 @@ pub enum Command {
     },
     Rename {
         name: String,
+    },
+    /// Change the frame size (e.g. 1920x1080 to 1080x1920 for a vertical
+    /// short). The frame rate can't change: every position is in frames.
+    SetFormat {
+        width: u32,
+        height: u32,
     },
 }
 
@@ -541,8 +550,26 @@ pub fn validate_item(item: &Item) -> EditResult<()> {
 /// Apply one command to `tl`. Revisions are stamped by the editor afterwards.
 pub(crate) fn apply(tl: &mut Timeline, cmd: &Command, ctx: &mut Ctx) -> EditResult<()> {
     match cmd {
-        Command::AddTrack { kind, name, index } => {
-            let id = ctx.new_id("trk");
+        Command::AddTrack {
+            id,
+            kind,
+            name,
+            index,
+        } => {
+            let id = match id {
+                Some(id) if ctx.taken.contains(id) => {
+                    return invalid(format!("id {id} is already used"))
+                }
+                Some(id) if !crate::ids::is_valid_id(id) => {
+                    return invalid(format!("bad id {id:?}"))
+                }
+                Some(id) => {
+                    ctx.taken.insert(id.clone());
+                    ctx.effects.created.push(id.clone());
+                    id.clone()
+                }
+                None => ctx.new_id("trk"),
+            };
             let n = tl.tracks.iter().filter(|t| t.kind == *kind).count() + 1;
             let name = name.clone().unwrap_or_else(|| match kind {
                 TrackKind::Video => format!("V{n}"),
@@ -834,6 +861,16 @@ pub(crate) fn apply(tl: &mut Timeline, cmd: &Command, ctx: &mut Ctx) -> EditResu
             tl.markers.sort_by_key(|m| m.frame);
         }
         Command::Rename { name } => tl.name = name.clone(),
+        Command::SetFormat { width, height } => {
+            if *width < 16 || *height < 16 || *width > 8192 || *height > 8192 {
+                return invalid("frame size must be between 16 and 8192 pixels");
+            }
+            if width % 2 == 1 || height % 2 == 1 {
+                return invalid("width and height must be even (H.264 needs it)");
+            }
+            tl.format.width = *width;
+            tl.format.height = *height;
+        }
     }
     Ok(())
 }

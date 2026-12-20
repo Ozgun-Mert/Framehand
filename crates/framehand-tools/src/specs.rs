@@ -1,0 +1,326 @@
+//! Tool names, descriptions and input schemas (plan 6.1). Names use
+//! underscores: Claude's tool names can't contain dots (M0 spike finding).
+
+use serde_json::{json, Value};
+
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub schema: Value,
+    /// Changes nothing (safe to call any time).
+    pub read_only: bool,
+}
+
+const TIME: &str =
+    "Integer = frames. Strings: \"2.5s\" (seconds), \"75f\" (frames), \"00:00:02:15\" (timecode).";
+
+fn time(desc: &str) -> Value {
+    json!({"type": ["integer", "string"], "description": format!("{desc} {TIME}")})
+}
+
+fn obj(props: Value, required: &[&str]) -> Value {
+    json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
+}
+
+fn video() -> Value {
+    json!({"type": "string", "description": "Video id (vid_...). See project_overview."})
+}
+
+fn expect_rev() -> Value {
+    json!({"type": "integer", "description": "Revision of the item you last read. If someone changed it since, the call fails and you should read it again."})
+}
+
+pub fn all() -> Vec<ToolSpec> {
+    let style = json!({"type": "object", "description": "Text style: font, size (px), weight (100-900), color (#rrggbb[aa]), align (left|center|right), max_width (px), background (#rrggbb[aa]), padding (px), line_height."});
+    vec![
+        ToolSpec {
+            name: "project_overview",
+            description: "Project name, default format, its videos and a media count. Start here.",
+            schema: obj(json!({}), &[]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "video_create",
+            description: "Create a new video (one video = one chat). Returns its id.",
+            schema: obj(json!({
+                "name": {"type": "string"},
+                "format": {"type": "string", "enum": ["landscape", "vertical", "square"], "description": "1920x1080, 1080x1920 or 1080x1080 at the project's frame rate. Default: the project format."}
+            }), &["name"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "timeline_summary",
+            description: "Compact table of a video's tracks and items with ids, frame ranges and revisions. Read this before editing.",
+            schema: obj(json!({"video": video()}), &["video"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "timeline_get",
+            description: "Full JSON of items, by id or by time range. Use for exact properties and keyframes.",
+            schema: obj(json!({
+                "video": video(),
+                "ids": {"type": "array", "items": {"type": "string"}},
+                "from": time("Range start."),
+                "to": time("Range end.")
+            }), &["video"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "media_list",
+            description: "All media in the project: id, kind, duration, size, license, tags.",
+            schema: obj(json!({}), &[]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "media_search",
+            description: "Find media by words in its name, tags or description.",
+            schema: obj(json!({"query": {"type": "string"}}), &["query"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "media_import",
+            description: "Import a file (video, audio, image or SVG) into the project. Copies it unless link is true.",
+            schema: obj(json!({
+                "path": {"type": "string", "description": "Absolute path of the file."},
+                "link": {"type": "boolean"},
+                "license": {"type": "string", "description": "e.g. own, CC0, royalty-free: <pack>"},
+                "tags": {"type": "array", "items": {"type": "string"}}
+            }), &["path"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "media_inspect",
+            description: "Details of one media item: format, duration, silent stretches, and a small contact sheet image of evenly spaced frames. Agents never get raw video.",
+            schema: obj(json!({
+                "media": {"type": "string"},
+                "sheet": {"type": "boolean", "description": "Include the contact sheet image (default true)."}
+            }), &["media"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "clip_add",
+            description: "Put media on the timeline. Defaults: first video track (audio media: first audio track, created if needed), after the last item, the whole remaining media length.",
+            schema: obj(json!({
+                "video": video(),
+                "media": {"type": "string"},
+                "at": time("Where on the timeline."),
+                "track": {"type": "string"},
+                "source_start": time("Where in the media to start (media seconds, e.g. \"12.5s\")."),
+                "duration": time("Length on the timeline."),
+                "fit": {"type": "string", "enum": ["contain", "cover", "stretch", "none"]},
+                "volume": {"type": "number", "description": "Linear gain, 1 = unchanged."},
+                "insert": {"type": "boolean", "description": "Push later items back instead of overwriting."}
+            }), &["video", "media"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "text_add",
+            description: "Add a title or text. Position is the offset of the text's centre from the frame centre in pixels ([0, 300] = lower middle).",
+            schema: obj(json!({
+                "video": video(),
+                "text": {"type": "string"},
+                "at": time("Start."),
+                "duration": time("Length."),
+                "track": {"type": "string", "description": "Default: a 'Titles' track on top (created if needed)."},
+                "style": style,
+                "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                "fade": time("Fade in and out length (default none).")
+            }), &["video", "text", "at", "duration"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "shape_add",
+            description: "Add a rectangle or ellipse (bars, boxes, highlights).",
+            schema: obj(json!({
+                "video": video(),
+                "kind": {"type": "string", "enum": ["rect", "ellipse"]},
+                "width": {"type": "number"}, "height": {"type": "number"},
+                "radius": {"type": "number", "description": "Corner radius (rect)."},
+                "fill": {"type": "string"}, "stroke": {"type": "string"}, "stroke_width": {"type": "number"},
+                "at": time("Start."), "duration": time("Length."),
+                "track": {"type": "string"},
+                "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+            }), &["video", "kind", "width", "height", "at", "duration"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "svg_add",
+            description: "Add vector art: inline SVG markup or an imported .svg media id. Code-drawn characters and graphics.",
+            schema: obj(json!({
+                "video": video(),
+                "svg": {"type": "string", "description": "SVG markup."},
+                "media": {"type": "string", "description": "Or an imported SVG media id."},
+                "at": time("Start."), "duration": time("Length."),
+                "track": {"type": "string"},
+                "scale": {"type": "number"},
+                "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+            }), &["video", "at", "duration"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "captions_add",
+            description: "Add captions: one text item per segment on a 'Captions' track, in a readable default style (bold, white on a dark box, lower part of the frame). Segment times are timeline times.",
+            schema: obj(json!({
+                "video": video(),
+                "segments": {"type": "array", "items": {"type": "object", "properties": {
+                    "text": {"type": "string"}, "start": time("Start."), "end": time("End.")
+                }, "required": ["text", "start", "end"]}},
+                "style": style,
+                "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+            }), &["video", "segments"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "item_move",
+            description: "Move an item to a new start (and optionally another track), overwriting what is there.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}, "at": time("New start."), "track": {"type": "string"}, "expect_rev": expect_rev()}), &["video", "id", "at"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "item_trim",
+            description: "Move an item's start or end by delta frames (positive = later). ripple shifts later items on the track.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}, "edge": {"type": "string", "enum": ["start", "end"]}, "delta": time("Change (may be negative, e.g. \"-0.5s\")."), "ripple": {"type": "boolean"}, "expect_rev": expect_rev()}), &["video", "id", "edge", "delta"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "item_split",
+            description: "Cut an item in two at a timeline time. Returns the new right-hand id.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}, "at": time("Cut point."), "expect_rev": expect_rev()}), &["video", "id", "at"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "item_delete",
+            description: "Remove an item. ripple closes the gap.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}, "ripple": {"type": "boolean"}, "expect_rev": expect_rev()}), &["video", "id"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "prop_set",
+            description: "Set any property by JSON pointer, e.g. /transform/opacity, /transform/position, /style/color, /text, /volume, /fit.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}, "path": {"type": "string"}, "value": {}, "expect_rev": expect_rev()}), &["video", "id", "path", "value"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "keyframe_set",
+            description: "Add or replace a keyframe on a property (t is relative to the item start). Easing: linear, hold, ease_in, ease_out, ease_in_out.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}, "path": {"type": "string"}, "t": time("Time from the item start."), "value": {}, "easing": {"type": "string"}, "expect_rev": expect_rev()}), &["video", "id", "path", "t", "value"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "transition_add",
+            description: "Add a transition at the cut after item `left` (dissolve or dip_to_black).",
+            schema: obj(json!({"video": video(), "left": {"type": "string"}, "kind": {"type": "string", "enum": ["dissolve", "dip_to_black"]}, "duration": time("Length.")}), &["video", "left", "duration"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "cut_remove_silences",
+            description: "Cut silent stretches out of a clip and close the gaps (ripple). Good first pass on talking-head footage.",
+            schema: obj(json!({
+                "video": video(), "id": {"type": "string"},
+                "min_silence": {"type": "number", "description": "Seconds of silence to cut (default 0.6)."},
+                "threshold_db": {"type": "number", "description": "Below this level counts as silence (default -35)."},
+                "keep": {"type": "number", "description": "Seconds of pause to keep at each cut (default 0.15)."}
+            }), &["video", "id"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "format_reframe",
+            description: "Change the video's frame shape (9:16 vertical short, 16:9, 1:1, 4:5). Media clips switch to fit=cover so the frame stays filled.",
+            schema: obj(json!({"video": video(), "aspect": {"type": "string", "enum": ["9:16", "16:9", "1:1", "4:5"]}}), &["video", "aspect"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "edit",
+            description: "Apply raw edit commands as one undo step (power tool). Commands: add_track, set_track, place, move, trim, split, delete, set_prop, set_keyframe, add_transition, add_marker, rename, set_format. See timeline_get for item JSON.",
+            schema: obj(json!({
+                "video": video(),
+                "commands": {"type": "array", "items": {"type": "object"}},
+                "expect": {"type": "object", "description": "Item id -> revision you read.", "additionalProperties": {"type": "integer"}},
+                "label": {"type": "string"}
+            }), &["video", "commands"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "undo",
+            description: "Undo the last change to a video.",
+            schema: obj(json!({"video": video()}), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "redo",
+            description: "Redo the last undone change.",
+            schema: obj(json!({"video": video()}), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "checkpoint_list",
+            description: "List a video's checkpoints (newest last) with their ids and revisions.",
+            schema: obj(json!({"video": video()}), &["video"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "checkpoint_restore",
+            description: "Put a video back to a checkpoint. The current state is checkpointed first, so a restore can itself be restored. Every item counts as changed.",
+            schema: obj(json!({"video": video(), "id": {"type": "string", "description": "Checkpoint id (cp_...)."}}), &["video", "id"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "checkpoint",
+            description: "Save a named snapshot of the timeline (for example at the end of your turn).",
+            schema: obj(json!({"video": video(), "label": {"type": "string"}}), &["video", "label"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "render_frames",
+            description: "Render frames of the video as small images, to check your edit visually. Costs tokens: ask for few, small frames.",
+            schema: obj(json!({
+                "video": video(),
+                "times": {"type": "array", "items": {"type": ["integer", "string"]}, "maxItems": 6, "description": format!("Up to 6 times. {TIME}")},
+                "width": {"type": "integer", "description": "Pixels wide (default 480, max 1280)."}
+            }), &["video", "times"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "render_contact_sheet",
+            description: "One image with a grid of evenly spaced frames from the video (default whole video, 4x3).",
+            schema: obj(json!({
+                "video": video(), "from": time("Start."), "to": time("End."),
+                "cols": {"type": "integer"}, "rows": {"type": "integer"},
+                "width": {"type": "integer", "description": "Tile width in pixels (default 240)."}
+            }), &["video"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "validate_run",
+            description: "Check the video for problems: black gaps, missing media, clips running past their media, text that may not fit, empty timeline. Run before you finish.",
+            schema: obj(json!({"video": video()}), &["video"]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "render_export",
+            description: "Export the video to a file in videos/<id>/renders/. Runs as a background job; returns a job id unless wait is true.",
+            schema: obj(json!({
+                "video": video(),
+                "preset": {"type": "string", "enum": ["h264", "h265", "lossless"]},
+                "wait": {"type": "boolean"}
+            }), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "jobs_status",
+            description: "Status of a background job (or all jobs).",
+            schema: obj(json!({"id": {"type": "string"}}), &[]),
+            read_only: true,
+        },
+    ]
+}
+
+/// Guidance sent to MCP clients at connection (plan 6.2, short version).
+pub const INSTRUCTIONS: &str = "Framehand is a video editor you drive with tools. Workflow: \
+1) project_overview, then timeline_summary for the video you work on. \
+2) Inspect media with media_inspect (contact sheets, silences); you never get raw video. \
+3) Plan the edit briefly, then use the tools; each write tool is one undo step. \
+4) Refer to items by id; pass expect_rev when changing something you read earlier. If a call says the item changed since you read it, read it again. \
+5) Times: integers are frames; strings like \"2.5s\" are seconds. \
+6) Check your work with render_frames or render_contact_sheet (small images), then validate_run. \
+7) Finish with render_export and checkpoint. Keep tool calls and images few: usage is limited.";

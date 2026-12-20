@@ -1,0 +1,19 @@
+[package]
+name = "framehand-tools"
+description = "Framehand's agent tools: one tool layer behind the MCP server and the framehand CLI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+framehand-core.workspace = true
+framehand-media.workspace = true
+framehand-render.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png = "0.17"
+
+[dev-dependencies]
+tempfile.workspace = true

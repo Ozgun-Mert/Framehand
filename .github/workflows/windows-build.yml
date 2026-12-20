@@ -70,6 +70,7 @@ jobs:
             cp "$bin/ffmpeg.exe" "$bin/ffprobe.exe" "dist/${name}/"
           fi
           [ -f spikes/README.md ] && cp spikes/README.md "dist/${name}/SPIKES.md"
+          [ -f docs/TRY-IT.md ] && cp docs/TRY-IT.md "dist/${name}/TRY-IT.md"
           git log -1 --format='Commit: %H%nDate: %cd%nSubject: %s' "$SHA" > "dist/${name}/BUILD.txt"
           echo "Files:" >> "dist/${name}/BUILD.txt"
           ls "dist/${name}" >> "dist/${name}/BUILD.txt"

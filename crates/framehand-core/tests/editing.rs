@@ -400,6 +400,7 @@ fn locked_tracks_refuse_edits() {
 fn commands_round_trip_as_json() {
     let cmds = vec![
         Command::AddTrack {
+            id: None,
             kind: TrackKind::Video,
             name: Some("Titles".into()),
             index: None,

@@ -13,7 +13,7 @@ mod probe;
 mod sidecar;
 mod thumbs;
 
-pub use audio::{mix_audio, peaks, AudioPiece};
+pub use audio::{detect_silences, mix_audio, peaks, AudioPiece};
 pub use decode::{decode_frame, decode_image, FrameReader, RgbaImage};
 pub use encode::{Encoder, Preset};
 pub use probe::{probe, Probe};

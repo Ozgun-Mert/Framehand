@@ -22,6 +22,11 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
 - M1 engine: timeline model, commands with undo, project store, FFmpeg media
   service and the compositor. Try it with `fh-render demo <folder>`, which
   builds a small project and exports `demo.mp4`.
+- M2 agent access: the MCP server and the `framehand` CLI, both over one tool
+  layer (`framehand tools` lists them). Add it to Claude Code with
+  `claude mcp add framehand -- framehand mcp --project <folder>`.
+
+`docs/TRY-IT.md` shows what to run, including on Windows.
 
 ## Building
 
