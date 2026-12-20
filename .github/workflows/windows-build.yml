@@ -47,6 +47,12 @@ jobs:
             cargo build --release --manifest-path spikes/Cargo.toml --workspace
           fi
 
+      # The FFmpeg sidecar (plan P12) ships next to the programs that use it.
+      - name: FFmpeg sidecar
+        if: hashFiles('spikes/ffmpeg-sidecar/Cargo.toml') != ''
+        shell: bash
+        run: choco install ffmpeg -y --no-progress
+
       - name: Package
         id: pkg
         shell: bash
@@ -58,6 +64,12 @@ jobs:
           mkdir -p "dist/${name}"
           find target/release spikes/target/release -maxdepth 1 -name '*.exe' \
             -exec cp {} "dist/${name}/" \; 2>/dev/null || true
+          if command -v ffmpeg > /dev/null; then
+            bin="/c/ProgramData/chocolatey/lib/ffmpeg/tools/ffmpeg/bin"
+            # The real binaries, not Chocolatey's shims on PATH.
+            cp "$bin/ffmpeg.exe" "$bin/ffprobe.exe" "dist/${name}/"
+          fi
+          [ -f spikes/README.md ] && cp spikes/README.md "dist/${name}/SPIKES.md"
           git log -1 --format='Commit: %H%nDate: %cd%nSubject: %s' "$SHA" > "dist/${name}/BUILD.txt"
           echo "Files:" >> "dist/${name}/BUILD.txt"
           ls "dist/${name}" >> "dist/${name}/BUILD.txt"

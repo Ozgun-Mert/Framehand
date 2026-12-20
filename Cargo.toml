@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/framehand-core"]
+exclude = ["spikes"]
 
 [workspace.package]
 version = "0.1.0"

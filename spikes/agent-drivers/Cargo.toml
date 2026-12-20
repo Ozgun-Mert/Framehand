@@ -1,0 +1,29 @@
+[package]
+name = "spike-agent-drivers"
+description = "M0 spike (c): drive the official claude and codex CLIs headless through a Framehand MCP tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fh-spike-agent"
+path = "src/bin/fh-spike-agent.rs"
+
+[[bin]]
+name = "fh-spike-mcp"
+path = "src/bin/fh-spike-mcp.rs"
+
+# Stand-ins for the real CLIs, used by the tests.
+[[bin]]
+name = "fake-claude"
+path = "src/bin/fake-claude.rs"
+
+[[bin]]
+name = "fake-codex"
+path = "src/bin/fake-codex.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

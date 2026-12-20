@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <!-- A tiny code-drawn character ("mira") in the style of an SVG rig: body, head, eyes, mouth. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b1f3b"/>
+      <stop offset="1" stop-color="#3a2f6b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <g id="mira" transform="translate(360 380)">
+    <ellipse id="body" cx="0" cy="170" rx="120" ry="150" fill="#ff7a59"/>
+    <circle id="head" cx="0" cy="-20" r="110" fill="#ffd8b5"/>
+    <path id="hair" d="M-112,-40 C-110,-150 110,-150 112,-40 C80,-90 -80,-90 -112,-40 Z" fill="#2b1b17"/>
+    <circle id="eye-l" cx="-40" cy="-20" r="14" fill="#1b1f3b"/>
+    <circle id="eye-r" cx="40" cy="-20" r="14" fill="#1b1f3b"/>
+    <path id="mouth-smile" d="M-40,35 Q0,70 40,35" stroke="#a83f3f" stroke-width="8" fill="none" stroke-linecap="round"/>
+  </g>
+  <text x="620" y="300" font-family="Inter" font-size="72" fill="#ffffff">Framehand</text>
+  <text x="620" y="380" font-family="Inter" font-size="36" fill="#ffd166">Same pixels every time</text>
+</svg>

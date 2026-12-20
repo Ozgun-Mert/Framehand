@@ -1,0 +1,16 @@
+[package]
+name = "spike-ffmpeg-sidecar"
+description = "M0 spike (b): FFmpeg/ffprobe as a sidecar process for probe, decode and encode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fh-spike-ffmpeg"
+path = "src/bin/fh-spike-ffmpeg.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
