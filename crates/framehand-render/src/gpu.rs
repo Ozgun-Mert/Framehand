@@ -22,20 +22,32 @@ struct Target {
 
 impl Gpu {
     /// Pick the best adapter; falls back to a software adapter (CI, no GPU).
+    ///
+    /// Windows' built-in software rasterizer (WARP, "Microsoft Basic Render
+    /// Driver") crashes inside vello's compute shaders, so it is never used.
+    /// Without a real GPU on Windows, install a Vulkan software driver such as
+    /// Mesa's lavapipe and set `WGPU_BACKEND=vulkan`.
     pub fn new() -> RenderResult<Self> {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            ..Default::default()
-        }))
-        .or_else(|_| {
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                force_fallback_adapter: true,
-                ..Default::default()
-            }))
-        })
-        .map_err(|e| RenderError::Gpu(format!("no GPU adapter: {e}")))?;
+        let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
+        let rank = |a: &wgpu::Adapter| match a.get_info().device_type {
+            wgpu::DeviceType::DiscreteGpu => 0,
+            wgpu::DeviceType::IntegratedGpu => 1,
+            wgpu::DeviceType::VirtualGpu => 2,
+            wgpu::DeviceType::Other => 3,
+            wgpu::DeviceType::Cpu => 4,
+        };
+        let adapter = adapters
+            .into_iter()
+            .filter(|a| !is_warp(&a.get_info()))
+            .min_by_key(rank)
+            .ok_or_else(|| {
+                RenderError::Gpu(
+                    "no usable GPU adapter (Windows' software adapter WARP is not supported)"
+                        .into(),
+                )
+            })?;
         let adapter_info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("framehand"),
@@ -154,4 +166,11 @@ impl Gpu {
         t.buffer.unmap();
         Ok(out)
     }
+}
+
+/// Windows' software DX12 rasterizer, which vello cannot run on.
+fn is_warp(info: &wgpu::AdapterInfo) -> bool {
+    info.backend == wgpu::Backend::Dx12
+        && (info.device_type == wgpu::DeviceType::Cpu
+            || info.name.contains("Microsoft Basic Render Driver"))
 }
