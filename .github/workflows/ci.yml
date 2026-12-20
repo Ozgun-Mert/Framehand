@@ -14,7 +14,17 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object IDs. actions/checkout fetches the
+      # PR merge commit by ID and fails on them, so clone the branch by name.
+      - name: Check out
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          git clone --depth 1 --branch "$BRANCH" "https://x-access-token:${TOKEN}@github.com/${REPO}.git" .
+          git log -1 --format='%H %s'
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
