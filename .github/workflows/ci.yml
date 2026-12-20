@@ -57,7 +57,7 @@ jobs:
           loader=$(find "$RUNNER_TEMP/vkrt" -path '*x64*' -name vulkan-1.dll | head -1)
           echo "Loader: $loader"
           test -n "$loader"
-          dirname "$(cygpath -w "$loader")" >> "$GITHUB_PATH"
+          cygpath -w "$(dirname "$loader")" >> "$GITHUB_PATH"
           echo "VK_DRIVER_FILES=$(cygpath -w "$icd")" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$(cygpath -w "$icd")" >> "$GITHUB_ENV"
           echo "WGPU_BACKEND=vulkan" >> "$GITHUB_ENV"
@@ -67,6 +67,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: GPU adapter
+        run: cargo run -q -p framehand-render --bin fh-render -- info || true
       - run: cargo test --workspace -- --nocapture
         env:
           RUST_BACKTRACE: "1"
