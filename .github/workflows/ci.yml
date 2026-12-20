@@ -50,6 +50,14 @@ jobs:
           icd=$(find "$RUNNER_TEMP/mesa/x64" -name 'lvp_icd*.json' | head -1)
           echo "ICD: $icd"
           test -n "$icd"
+          # wgpu needs the Vulkan loader (vulkan-1.dll), which runners lack.
+          curl -fsSL -o "$RUNNER_TEMP/vkrt.zip" \
+            https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip
+          7z x -y -o"$RUNNER_TEMP/vkrt" "$RUNNER_TEMP/vkrt.zip" > /dev/null
+          loader=$(find "$RUNNER_TEMP/vkrt" -path '*x64*' -name vulkan-1.dll | head -1)
+          echo "Loader: $loader"
+          test -n "$loader"
+          dirname "$(cygpath -w "$loader")" >> "$GITHUB_PATH"
           echo "VK_DRIVER_FILES=$(cygpath -w "$icd")" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$(cygpath -w "$icd")" >> "$GITHUB_ENV"
           echo "WGPU_BACKEND=vulkan" >> "$GITHUB_ENV"
