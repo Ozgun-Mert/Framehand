@@ -48,6 +48,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 - Timeline JSON follows the OTIO-inspired model in plan section 5.
 - New behavior comes with tests. Rendering changes come with golden-frame tests.
 - Keep tool outputs for agents short: summaries with IDs, not raw dumps.
+- Licensing: Framehand is PolyForm Noncommercial 1.0.0. Never add a GPL
+  library to any crate or to the web UI. GPL tools such as FFmpeg with x264
+  run only as separate sidecar programs. Check a dependency's license before
+  adding it (RULES.md 17-19).
 
 ## Workflow
 

@@ -5,7 +5,7 @@ members = ["crates/framehand-core"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "GPL-3.0-only"
+license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/Ozgun-Mert/Framehand"
 
 [workspace.dependencies]
