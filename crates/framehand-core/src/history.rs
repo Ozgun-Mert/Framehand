@@ -241,6 +241,11 @@ fn item_map(tl: &Timeline) -> HashMap<String, serde_json::Value> {
                 let mut v = serde_json::to_value(i).expect("serializable");
                 if let Some(o) = v.as_object_mut() {
                     o.remove("rev");
+                    // Where it sits counts too: a moved item has changed.
+                    o.insert("@track".into(), t.id.clone().into());
+                    if let Some(r) = tl.item_range(id) {
+                        o.insert("@start".into(), r.start.into());
+                    }
                 }
                 m.insert(id.to_string(), v);
             }
@@ -249,7 +254,8 @@ fn item_map(tl: &Timeline) -> HashMap<String, serde_json::Value> {
     m
 }
 
-/// Set `rev` on every item that is new or differs from `before`. Returns the ids.
+/// Set `rev` on every item that is new, differs from `before` or moved.
+/// Returns the ids.
 fn stamp_revs(before: &Timeline, after: &mut Timeline, rev: u64) -> Vec<String> {
     let old = item_map(before);
     let new = item_map(after);

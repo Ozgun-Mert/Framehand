@@ -438,3 +438,26 @@ fn summary_lists_items() {
         vec![Range::new(50, 10)]
     );
 }
+
+#[test]
+fn moving_an_item_changes_its_revision() {
+    let mut e = editor();
+    e.apply(&user(vec![
+        place("trk_v1", 0, clip("clip_a", 0, 50)),
+        place("trk_v1", 50, clip("clip_b", 0, 50)),
+    ]))
+    .unwrap();
+    let a = e.timeline().item("clip_a").unwrap().rev();
+    let b = e.timeline().item("clip_b").unwrap().rev();
+    // Only clip_b moves; its content is the same but its place is not.
+    let applied = e
+        .apply(&user(vec![Command::Move {
+            id: "clip_b".into(),
+            at: 80,
+            track: None,
+        }]))
+        .unwrap();
+    assert_eq!(applied.changed, vec!["clip_b".to_string()]);
+    assert_eq!(e.timeline().item("clip_a").unwrap().rev(), a);
+    assert!(e.timeline().item("clip_b").unwrap().rev() > b);
+}
