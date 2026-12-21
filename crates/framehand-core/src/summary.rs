@@ -121,6 +121,18 @@ pub fn item_line(item: &Item, range: Range, _tl: &Timeline) -> String {
             },
             anim(animated)
         ),
+        Item::Character(x) => format!(
+            "{id} character {} {} pose {}{}{} rev {rev}",
+            span(range),
+            x.character,
+            x.pose,
+            if x.mouth_cues.is_empty() {
+                String::new()
+            } else {
+                format!(" lip-sync {} cues", x.mouth_cues.len())
+            },
+            anim(animated)
+        ),
         Item::Adjustment(x) => format!(
             "{id} adjustment {} {} effects rev {rev}",
             span(range),

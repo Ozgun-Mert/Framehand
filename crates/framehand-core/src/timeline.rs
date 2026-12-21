@@ -111,6 +111,7 @@ pub enum Item {
     Text(TextClip),
     Shape(ShapeClip),
     Svg(SvgClip),
+    Character(CharacterClip),
     Adjustment(AdjustmentClip),
 }
 
@@ -286,6 +287,9 @@ pub struct TextClip {
     pub duration: Frames,
     #[serde(default)]
     pub style: TextStyle,
+    /// The style kit text style this was made from (for rule checks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style_id: Option<String>,
     #[serde(default)]
     pub transform: Transform,
     #[serde(default)]
@@ -343,6 +347,44 @@ pub struct SvgClip {
     pub rev: u64,
 }
 
+/// A character from project memory, drawn from its SVG rig (plan 6.4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CharacterClip {
+    pub id: String,
+    /// Character id in project memory.
+    pub character: String,
+    pub pose: String,
+    /// Mouth shape when no cue applies; none draws the pose alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mouth: Option<String>,
+    /// Mouth changes over time (lip-flap), in frames from the item's start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mouth_cues: Vec<MouthCue>,
+    pub duration: Frames,
+    #[serde(default)]
+    pub transform: Transform,
+    #[serde(default)]
+    pub rev: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MouthCue {
+    pub at: Frames,
+    pub shape: String,
+}
+
+impl CharacterClip {
+    /// Mouth shape at a frame relative to the item's start.
+    pub fn mouth_at(&self, f: Frames) -> Option<&str> {
+        self.mouth_cues
+            .iter()
+            .rev()
+            .find(|c| c.at <= f)
+            .map(|c| c.shape.as_str())
+            .or(self.mouth.as_deref())
+    }
+}
+
 /// Effects and colour applied to everything below it. Stored from M1, rendered from M5.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AdjustmentClip {
@@ -363,6 +405,7 @@ impl Item {
             Item::Text(t) => Some(&t.id),
             Item::Shape(s) => Some(&s.id),
             Item::Svg(s) => Some(&s.id),
+            Item::Character(c) => Some(&c.id),
             Item::Adjustment(a) => Some(&a.id),
         }
     }
@@ -376,6 +419,7 @@ impl Item {
             Item::Text(t) => t.duration,
             Item::Shape(s) => s.duration,
             Item::Svg(s) => s.duration,
+            Item::Character(c) => c.duration,
             Item::Adjustment(a) => a.duration,
         }
     }
@@ -388,6 +432,7 @@ impl Item {
             Item::Text(t) => t.duration = d,
             Item::Shape(s) => s.duration = d,
             Item::Svg(s) => s.duration = d,
+            Item::Character(c) => c.duration = d,
             Item::Adjustment(a) => a.duration = d,
         }
     }
@@ -400,6 +445,7 @@ impl Item {
             Item::Text(t) => t.rev,
             Item::Shape(s) => s.rev,
             Item::Svg(s) => s.rev,
+            Item::Character(c) => c.rev,
             Item::Adjustment(a) => a.rev,
         }
     }
@@ -412,6 +458,7 @@ impl Item {
             Item::Text(t) => t.rev = r,
             Item::Shape(s) => s.rev = r,
             Item::Svg(s) => s.rev = r,
+            Item::Character(c) => c.rev = r,
             Item::Adjustment(a) => a.rev = r,
         }
     }
@@ -424,6 +471,7 @@ impl Item {
             Item::Text(t) => t.id = id,
             Item::Shape(s) => s.id = id,
             Item::Svg(s) => s.id = id,
+            Item::Character(c) => c.id = id,
             Item::Adjustment(a) => a.id = id,
         }
     }
@@ -437,6 +485,7 @@ impl Item {
             Item::Text(_) => "text",
             Item::Shape(_) => "shape",
             Item::Svg(_) => "svg",
+            Item::Character(_) => "character",
             Item::Adjustment(_) => "adjustment",
         }
     }
@@ -449,6 +498,7 @@ impl Item {
             Item::Text(_) => "text",
             Item::Shape(_) => "shape",
             Item::Svg(_) => "svg",
+            Item::Character(_) => "chr",
             Item::Adjustment(_) => "adj",
         }
     }
@@ -459,6 +509,7 @@ impl Item {
             Item::Text(t) => Some(&t.transform),
             Item::Shape(s) => Some(&s.transform),
             Item::Svg(s) => Some(&s.transform),
+            Item::Character(c) => Some(&c.transform),
             _ => None,
         }
     }

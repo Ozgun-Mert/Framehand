@@ -13,6 +13,7 @@ pub mod history;
 pub mod ids;
 pub mod jobs;
 pub mod media;
+pub mod memory;
 pub mod project;
 pub mod prop;
 pub mod summary;

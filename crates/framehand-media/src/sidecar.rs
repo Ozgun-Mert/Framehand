@@ -7,6 +7,30 @@ const EXE: &str = ".exe";
 #[cfg(not(windows))]
 const EXE: &str = "";
 
+/// Find a helper program: `env_var` (a file or a folder), next to the running
+/// program, then `PATH`.
+pub fn find_program(name: &str, env_var: &str) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(v) = std::env::var_os(env_var) {
+        let p = PathBuf::from(v);
+        if p.is_file() {
+            return Some(p);
+        }
+        dirs.push(p);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            dirs.push(d.to_path_buf());
+        }
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    dirs.iter()
+        .map(|d| d.join(format!("{name}{EXE}")))
+        .find(|p| p.is_file())
+}
+
 /// Paths to the `ffmpeg` and `ffprobe` programs.
 #[derive(Debug, Clone)]
 pub struct Sidecar {
@@ -40,7 +64,7 @@ impl Sidecar {
         })
     }
 
-    pub(crate) fn command(&self, bin: &Path) -> Command {
+    pub fn command(&self, bin: &Path) -> Command {
         #[allow(unused_mut)]
         let mut c = Command::new(bin);
         #[cfg(windows)]

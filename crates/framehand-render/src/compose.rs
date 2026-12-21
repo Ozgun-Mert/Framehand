@@ -292,6 +292,20 @@ impl Compositor {
                 };
                 self.draw_svg(scene, &markup, place)?;
             }
+            Item::Character(x) => {
+                let ch = src.character(&x.character)?;
+                let rig = ch.rig.as_ref().ok_or_else(|| {
+                    RenderError::Missing(format!("character {} has no SVG rig", ch.id))
+                })?;
+                let layers = rig
+                    .layers_for(&x.pose, x.mouth_at(d.local))
+                    .map_err(RenderError::Missing)?;
+                let (rw, rh) = (rig.width, rig.height);
+                for l in layers {
+                    let markup = l.svg.clone();
+                    self.draw_svg(scene, &markup, |_, _| place(rw, rh))?;
+                }
+            }
             Item::Adjustment(_) | Item::Gap(_) | Item::Transition(_) => {}
         }
         if layer {

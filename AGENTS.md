@@ -28,12 +28,16 @@ crates/
                         proxies, thumbnails, contact sheets, waveforms
   framehand-render/     compositor (wgpu + vello + parley): one render path for
                         preview and export; `fh-render` demo binary
+  framehand-speech/     whisper speech-to-text (built in, model downloaded on
+                        first use) and TTS engines run as separate programs
+                        (Kokoro)
   framehand-tools/      the agent tools (plan 6.1): names, schemas and one
                         `Workspace::call` used by MCP, the CLI and the app
   framehand-mcp/        MCP server (rmcp, stdio) over framehand-tools
   framehand-cli/        the `framehand` binary: `<tool> --key value`, `init`,
                         `tools`, `mcp`
-docs/                   how to try each milestone
+docs/                   how to try each milestone; docs/examples/ has memory
+                        files (a character rig, a style kit, a recipe)
 spikes/                 M0 experiments (own workspace), see spikes/README.md
 .github/workflows/      CI (Linux and Windows), spikes, Windows builds
 ```
@@ -47,6 +51,10 @@ Key ideas in the code:
 - Agent tools live in `framehand-tools` only. To add one: a `ToolSpec` in
   `specs.rs` (underscore names, short description, JSON schema) and a branch
   in `Workspace::call`. MCP and the CLI pick it up with no other change.
+- Project memory (`framehand-core/src/memory.rs`) is structured, versioned
+  data. Videos pin the version they were made with; render through
+  `MediaSource::with_memory` with the pinned version. Agents only propose
+  memory changes; the user accepts them.
 - Every timeline change is a `Command` inside a `Transaction` applied by
   `history::Editor`: atomic, one undo step, items stamped with the revision
   that last changed them. Agents pass the revisions they read (`expect`) and

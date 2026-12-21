@@ -10,6 +10,7 @@ repository.workspace = true
 framehand-core.workspace = true
 framehand-media.workspace = true
 framehand-render.workspace = true
+framehand-speech.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true

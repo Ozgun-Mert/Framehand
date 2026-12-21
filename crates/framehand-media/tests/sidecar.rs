@@ -119,6 +119,7 @@ fn audio_thumbs_and_proxy() {
                 at_secs: 1.0,
                 duration_secs: 1.0,
                 gain: 0.5,
+                envelope: vec![],
             },
             AudioPiece {
                 path: clip.clone(),
@@ -126,6 +127,7 @@ fn audio_thumbs_and_proxy() {
                 at_secs: 3.0,
                 duration_secs: 0.5,
                 gain: 1.0,
+                envelope: vec![],
             },
         ],
         4.0,
@@ -146,6 +148,33 @@ fn audio_thumbs_and_proxy() {
     // lavfi's sine is at 1/8 amplitude: full gain ≈ 0.125, half ≈ 0.0625.
     assert!((pk[2] - 0.0625).abs() < 0.01, "half gain tone: {pk:?}");
     assert!((pk[6] - 0.125).abs() < 0.01, "full gain tone: {pk:?}");
+
+    // A gain envelope (volume keyframes, ducking): full, down to 0.25, back.
+    let ducked = dir.path().join("ducked.wav");
+    mix_audio(
+        &sc,
+        &[AudioPiece {
+            path: clip.clone(),
+            source_secs: 0.0,
+            at_secs: 0.0,
+            duration_secs: 2.4,
+            gain: 1.0,
+            envelope: vec![(0.0, 1.0), (0.5, 1.0), (0.6, 0.25), (1.4, 0.25), (1.5, 1.0)],
+        }],
+        2.4,
+        48_000,
+        &ducked,
+    )
+    .unwrap();
+    let pk = peaks(&sc, &ducked, 12, 2.4).unwrap();
+    assert!((pk[1] - 0.125).abs() < 0.01, "before the duck: {pk:?}");
+    assert!(
+        (pk[5] - 0.03125).abs() < 0.008,
+        "ducked to a quarter: {pk:?}"
+    );
+    assert!((pk[9] - 0.125).abs() < 0.01, "after the duck: {pk:?}");
+    let l = framehand_media::loudness(&sc, &ducked).unwrap();
+    assert!(l.integrated_lufs < -10.0 && l.true_peak_db < 0.0, "{l:?}");
 
     let thumb = dir.path().join("t.jpg");
     thumbnail(&sc, &clip, 1.0, 160, &thumb).unwrap();

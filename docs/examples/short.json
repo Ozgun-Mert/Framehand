@@ -1,0 +1,16 @@
+{
+  "name": "Vertical short",
+  "video_type": "short-form",
+  "format": "vertical",
+  "steps": [
+    "Hook in the first 2 seconds: a title in brand.title",
+    "Cut silences (cut_remove_silences)",
+    "Captions on (captions_generate)",
+    "Music under everything (music_add, mood calm)",
+    "End with Blob waving",
+    "validate_run with audio: true, then render_export"
+  ],
+  "settings": {
+    "target_seconds": 30
+  }
+}

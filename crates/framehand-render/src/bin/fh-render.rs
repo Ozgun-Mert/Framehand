@@ -240,7 +240,7 @@ fn frame(args: &[String]) -> Res<()> {
     let n: i64 = args[3].parse()?;
     let sc = Sidecar::locate()?;
     let mut comp = Compositor::new()?;
-    let mut src = MediaSource::for_project(&p, sc, Mode::Preview)?;
+    let mut src = MediaSource::for_project(&p, sc, Mode::Preview)?.with_memory(&pinned(&p, &tl)?);
     let img = match flag(args, "--width").and_then(|w| w.parse::<u32>().ok()) {
         Some(w) => {
             let h = (w as u64 * tl.format.height as u64 / tl.format.width as u64) as u32;
@@ -268,7 +268,8 @@ fn export_cmd(args: &[String]) -> Res<()> {
     });
     let sc = Sidecar::locate()?;
     let mut comp = Compositor::new()?;
-    let mut src = MediaSource::for_project(&p, sc.clone(), Mode::Export)?;
+    let mut src =
+        MediaSource::for_project(&p, sc.clone(), Mode::Export)?.with_memory(&pinned(&p, &tl)?);
     let r = export(
         &mut comp,
         &tl,
@@ -295,4 +296,22 @@ fn export_cmd(args: &[String]) -> Res<()> {
         r.codec
     );
     Ok(())
+}
+
+/// The project memory a timeline is pinned to (characters for rendering).
+fn pinned(
+    p: &framehand_core::project::Project,
+    tl: &framehand_core::Timeline,
+) -> Res<framehand_core::memory::Memory> {
+    let store = framehand_core::memory::MemoryStore::new(p.root());
+    Ok(
+        match tl
+            .memory_version
+            .as_deref()
+            .and_then(framehand_core::memory::parse_version)
+        {
+            Some(v) => store.at(v)?,
+            None => store.current()?,
+        },
+    )
 }
