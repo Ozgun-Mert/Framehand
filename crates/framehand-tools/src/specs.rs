@@ -239,6 +239,12 @@ pub fn all() -> Vec<ToolSpec> {
             read_only: true,
         },
         ToolSpec {
+            name: "reframe_vertical",
+            description: "Make a vertical 1080x1920 copy of a wide video whose footage follows the person on screen (for Shorts, Reels, TikTok). The original stays as it is.",
+            schema: obj(json!({"video": video(), "name": {"type": "string"}}), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
             name: "generation_import",
             description: "Download a clip, picture or sound you generated with a connected service (Higgsfield) into the project's media, with its prompt and model recorded. Use the result's https address.",
             schema: obj(json!({

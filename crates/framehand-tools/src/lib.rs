@@ -8,7 +8,7 @@ mod m6;
 mod m7;
 mod m8;
 pub use m7::check_url;
-pub use m8::{search_transcript, Hit};
+pub use m8::{crop_path, search_transcript, subject_x, Hit};
 pub mod specs;
 pub mod timearg;
 mod validate;
@@ -575,6 +575,7 @@ impl Workspace {
             "lut_import" => self.lut_import(args),
             "generation_import" => self.generation_import(args),
             "footage_search" => self.footage_search(args),
+            "reframe_vertical" => self.reframe_vertical(args),
             "track_set" => self.track_set(args),
             "export_presets" => self.export_presets(),
             "export_otio" => self.export_otio(args),

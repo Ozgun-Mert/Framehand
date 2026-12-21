@@ -274,3 +274,98 @@ fn generated_media_is_recorded() {
     assert!(rec.tags.iter().any(|t| t == "generated"));
     assert!(rec.license.unwrap().contains("higgsfield"));
 }
+
+/// M8: a vertical copy of a wide video follows the person across the frame.
+#[test]
+fn reframe_follows_the_person() {
+    let Ok(sc) = framehand_media::Sidecar::locate() else {
+        eprintln!("ffmpeg not found; skipping");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    // A skin-coloured "person" walking from left to right over 4 seconds.
+    let clip = dir.path().join("walk.mp4");
+    let ok = sc
+        .command(&sc.ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x465a6e:s=640x360:r=25:d=4",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0xe0ac8c:s=60x200:r=25:d=4",
+            "-filter_complex",
+            "[0][1]overlay=x='40+t*130':y=100",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    let root = Project::create(
+        dir.path(),
+        "Reframe",
+        Format::new(1920, 1080, Rational::fps(25)),
+    )
+    .unwrap()
+    .root()
+    .to_path_buf();
+    let mut ws = Workspace::open(&root, Author::User).unwrap();
+    let out = call(
+        &mut ws,
+        "video_create",
+        json!({"name": "Wide", "format": "landscape"}),
+    );
+    let video = out
+        .split_whitespace()
+        .find(|w| w.starts_with("vid_"))
+        .unwrap()
+        .to_string();
+    let t = call(&mut ws, "media_import", json!({"path": clip}));
+    let media = t
+        .split_whitespace()
+        .find(|w| w.starts_with("med_"))
+        .unwrap()
+        .to_string();
+    call(
+        &mut ws,
+        "clip_add",
+        json!({"video": video, "media": media, "track": "trk_v1", "at": 0}),
+    );
+    let t = call(&mut ws, "reframe_vertical", json!({"video": video}));
+    let vert = t
+        .split_whitespace()
+        .find(|w| w.starts_with("vid_") && *w != video)
+        .unwrap()
+        .trim_end_matches(':')
+        .to_string();
+    let p = Project::open(&root).unwrap();
+    let tl = p.load_timeline(&vert).unwrap();
+    assert_eq!((tl.format.width, tl.format.height), (1080, 1920));
+    let c = tl
+        .tracks
+        .iter()
+        .flat_map(|t| &t.items)
+        .find_map(|i| match i {
+            Item::Clip(c) => Some(c.clone()),
+            _ => None,
+        })
+        .unwrap();
+    // The person moves right, so the picture slides left (x decreases).
+    let first = c.transform.position.at(0)[0];
+    let last = c.transform.position.at(c.duration - 1)[0];
+    assert!(first > 300.0, "starts on the left: {first}");
+    assert!(last < -300.0, "ends on the right: {last}");
+    // The original stays wide.
+    assert_eq!(p.load_timeline(&video).unwrap().format.width, 1920);
+}
