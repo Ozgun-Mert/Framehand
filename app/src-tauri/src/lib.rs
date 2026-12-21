@@ -143,6 +143,93 @@ async fn chat_stop(b: B<'_>, project: PathBuf, video: String) -> Res<()> {
     Ok(())
 }
 
+#[tauri::command]
+async fn timeline(b: B<'_>, project: PathBuf, video: String) -> Res<Value> {
+    b.timeline(&project, &video)
+}
+
+#[tauri::command]
+async fn edit(
+    b: B<'_>,
+    project: PathBuf,
+    video: String,
+    commands: Value,
+    expect: Option<Value>,
+    label: Option<String>,
+) -> Res<String> {
+    b.edit(&project, &video, commands, expect, label)
+}
+
+/// Any agent tool, run as the user (RULES 9: one command API).
+#[tauri::command]
+async fn tool_call(b: B<'_>, project: PathBuf, name: String, args: Value) -> Res<String> {
+    Ok(b.tool(&project, &name, args)?.text)
+}
+
+#[tauri::command]
+async fn media(b: B<'_>, project: PathBuf) -> Res<Value> {
+    b.media(&project)
+}
+
+#[tauri::command]
+async fn media_frame(
+    b: B<'_>,
+    project: PathBuf,
+    media: String,
+    secs: f64,
+    width: u32,
+) -> Res<String> {
+    b.media_frame(&project, &media, secs, width)
+}
+
+#[tauri::command]
+async fn media_peaks(b: B<'_>, project: PathBuf, media: String, buckets: usize) -> Res<Vec<f32>> {
+    b.media_peaks(&project, &media, buckets)
+}
+
+#[tauri::command]
+async fn frame_raw(
+    b: B<'_>,
+    project: PathBuf,
+    video: String,
+    frame: i64,
+    width: u32,
+) -> Res<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(
+        b.frame_raw(&project, &video, frame, width)?,
+    ))
+}
+
+#[tauri::command]
+async fn preview_mix(b: B<'_>, project: PathBuf, video: String) -> Res<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(b.preview_mix(&project, &video)?))
+}
+
+#[tauri::command]
+async fn scopes(b: B<'_>, project: PathBuf, video: String, frame: i64) -> Res<Value> {
+    b.scopes(&project, &video, frame)
+}
+
+#[tauri::command]
+async fn presets(b: B<'_>) -> Res<Value> {
+    Ok(b.presets())
+}
+
+#[tauri::command]
+async fn luts(b: B<'_>, project: PathBuf) -> Res<Vec<String>> {
+    b.luts(&project)
+}
+
+#[tauri::command]
+async fn jobs(b: B<'_>, project: PathBuf) -> Res<Value> {
+    b.jobs(&project)
+}
+
+#[tauri::command]
+async fn cancel_job(b: B<'_>, project: PathBuf, id: String) -> Res<()> {
+    b.cancel_job(&project, &id)
+}
+
 /// `framehand-app mcp --project <dir> [--session <name>]`: the app doubles as
 /// Framehand's MCP server, so the agent CLIs it starts need nothing else
 /// installed.
@@ -185,6 +272,8 @@ pub fn run() {
         return;
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let config = app.path().app_config_dir()?;
             let exe = std::env::current_exe()?;
@@ -210,6 +299,19 @@ pub fn run() {
             decide_proposal,
             chat_send,
             chat_stop,
+            timeline,
+            edit,
+            tool_call,
+            media,
+            media_frame,
+            media_peaks,
+            frame_raw,
+            preview_mix,
+            scopes,
+            presets,
+            luts,
+            jobs,
+            cancel_job,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Framehand");

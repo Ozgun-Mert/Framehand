@@ -47,9 +47,13 @@ docs/                   how to try each milestone; docs/examples/ has memory
                         files (a character rig, a style kit, a recipe)
 spikes/                 M0 experiments (own workspace), see spikes/README.md
 .github/workflows/      CI (Linux and Windows), spikes, Windows builds
+packaging/              scripts that fetch and check the bundled sidecars
+                        (FFmpeg) for the Windows build
 ```
 
-Planned, added in their milestones: the manual editor (M5) and polish (M6).
+Planned, added in their milestones: polish (M6), Higgsfield generation with
+the user's own subscription (M7), and voice prompts, auto vertical crop,
+platform presets and footage search (M8).
 
 Key ideas in the code:
 

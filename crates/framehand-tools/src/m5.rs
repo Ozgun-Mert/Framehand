@@ -3,6 +3,16 @@
 
 use super::*;
 use framehand_core::effect::Effect;
+use framehand_core::jobs::JobInfo;
+use framehand_media::RgbaImage;
+
+/// Playback state: a media source with sequential readers, rebuilt when the
+/// video or its media change.
+pub(crate) struct Player {
+    video: String,
+    key: (u64, usize, Option<String>),
+    src: MediaSource,
+}
 
 impl Workspace {
     fn luts_dir(&self) -> PathBuf {
@@ -208,5 +218,75 @@ impl Workspace {
             t.push_str(&format!("\n{} {}", p.id, p.label));
         }
         Output::text(t)
+    }
+
+    /// One frame for the editor's monitors, `width` pixels wide (height
+    /// follows the video's shape). Playing forward reuses open decoders.
+    pub fn frame_rgba(&mut self, video: &str, frame: i64, width: u32) -> ToolResult<RgbaImage> {
+        let tl = self.timeline(video)?;
+        let width = width.clamp(32, 3840);
+        let height = ((width as u64 * tl.format.height as u64 / tl.format.width.max(1) as u64)
+            as u32)
+            .max(2);
+        let key = (
+            tl.rev,
+            self.project.media().map(|m| m.len()).unwrap_or(0),
+            tl.memory_version.clone(),
+        );
+        let fresh = self
+            .player
+            .as_ref()
+            .is_none_or(|p| p.video != video || p.key != key);
+        if fresh {
+            let src = self.sources_for(&tl, Mode::Export)?;
+            self.player = Some(Player {
+                video: video.to_string(),
+                key,
+                src,
+            });
+        }
+        let mut player = self.player.take().expect("set");
+        let r = self.compositor().and_then(|c| {
+            Ok(c.render_frame_sized(&tl, frame.max(0), &mut player.src, (width, height))?)
+        });
+        self.player = Some(player);
+        r
+    }
+
+    /// The video's sound mixed to a WAV for playback in the editor, cached
+    /// per revision under `cache/preview/`.
+    pub fn preview_mix(&mut self, video: &str) -> ToolResult<PathBuf> {
+        let tl = self.timeline(video)?;
+        let dir = self.project.root().join("cache").join("preview");
+        std::fs::create_dir_all(&dir).map_err(|e| ToolError::BadArgs(e.to_string()))?;
+        let out = dir.join(format!("{video}-rev{}.wav", tl.rev));
+        if out.is_file() {
+            return Ok(out);
+        }
+        // Old mixes of this video are no longer needed.
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().to_string();
+                if n.starts_with(&format!("{video}-rev")) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        let sc = self.sidecar()?;
+        let src = self.sources_for(&tl, Mode::Preview)?;
+        let pieces = framehand_render::audio_plan(&tl, &src);
+        let secs = tl.format.fps.frames_to_secs(tl.duration().max(1));
+        let tmp = out.with_extension("part.wav");
+        framehand_media::mix_audio(&sc, &pieces, secs, tl.format.sample_rate, &tmp)?;
+        std::fs::rename(&tmp, &out).map_err(|e| ToolError::BadArgs(e.to_string()))?;
+        Ok(out)
+    }
+
+    pub fn jobs(&self) -> Vec<JobInfo> {
+        self.jobs.list()
+    }
+
+    pub fn cancel_job(&self, id: &str) {
+        self.jobs.cancel(id)
     }
 }

@@ -113,9 +113,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             librsvg2-dev libxdo-dev libssl-dev ffmpeg mesa-vulkan-drivers
+      # The same pinned, checksum-checked FFmpeg the installer carries.
       - name: FFmpeg (Windows)
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress
+        shell: bash
+        run: |
+          packaging/stage-windows.sh
+          echo "FRAMEHAND_FFMPEG_DIR=$(cygpath -w "$PWD/target/sidecars")" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -149,3 +153,15 @@ jobs:
       - run: cargo test --manifest-path app/src-tauri/Cargo.toml -- --nocapture
         env:
           RUST_BACKTRACE: "1"
+      # An installer for trying the pull request (a debug build, with FFmpeg).
+      - name: Installer
+        if: runner.os == 'Windows'
+        working-directory: app
+        shell: bash
+        run: npx tauri build --debug --bundles nsis --config src-tauri/tauri.bundle.conf.json
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: framehand-installer-debug
+          path: app/src-tauri/target/debug/bundle/nsis/*.exe
+          retention-days: 14

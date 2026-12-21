@@ -23,3 +23,5 @@ Thumbs.db
 # Tauri app build output
 /app/src-tauri/target/
 /app/src-tauri/gen/
+/app/src-tauri/binaries/
+/app/src-tauri/bundle-res/

@@ -91,3 +91,78 @@ fn chat_edits_through_the_apps_own_mcp_mode() {
     b.history(&p, &v, "undo", None).unwrap();
     assert!(!b.video_state(&p, &v).unwrap().summary.contains("Hello app"));
 }
+
+#[test]
+fn editor_monitor_sound_scopes_and_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let b = backend(tmp.path());
+    let p = b.create_project("Ed", "landscape", 25).unwrap();
+    let v = b.create_video(&p, "Cut", None).unwrap();
+    b.tool(
+        &p,
+        "text_add",
+        serde_json::json!({"video": v, "text": "Hi", "at": 0, "duration": 25}),
+    )
+    .unwrap();
+    let tl = b.timeline(&p, &v).unwrap();
+    let text = tl["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|t| t["items"].as_array().unwrap().iter())
+        .find(|i| i["type"] == "text")
+        .unwrap()
+        .clone();
+    let id = text["id"].as_str().unwrap().to_string();
+    let rev = text["rev"].as_u64().unwrap();
+
+    // Edits from the editor are commands, with the revision it saw.
+    let out = b
+        .edit(
+            &p,
+            &v,
+            serde_json::json!([{"op": "move", "id": id, "at": 10}]),
+            Some(serde_json::json!({id.clone(): rev})),
+            Some("move title".into()),
+        )
+        .unwrap();
+    assert!(out.contains("ok"), "{out}");
+    // A stale revision is refused, so an agent's change isn't overwritten.
+    let e = b
+        .edit(
+            &p,
+            &v,
+            serde_json::json!([{"op": "move", "id": id, "at": 0}]),
+            Some(serde_json::json!({id.clone(): rev})),
+            None,
+        )
+        .unwrap_err();
+    assert!(e.to_lowercase().contains("changed"), "{e}");
+    assert!(b.presets().as_array().unwrap().len() >= 6);
+    assert!(b.luts(&p).unwrap().is_empty());
+    assert!(b.media(&p).unwrap().as_array().unwrap().is_empty());
+
+    match b.frame_raw(&p, &v, 12, 320) {
+        Ok(raw) => {
+            let w = u32::from_le_bytes(raw[0..4].try_into().unwrap());
+            let h = u32::from_le_bytes(raw[4..8].try_into().unwrap());
+            assert_eq!((w, h), (320, 180));
+            assert_eq!(raw.len(), 8 + 320 * 180 * 4);
+            let s = b.scopes(&p, &v, 12).unwrap();
+            assert_eq!(s["histogram"]["luma"].as_array().unwrap().len(), 256);
+            assert!(s["waveform"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png"));
+        }
+        Err(e) if e.to_lowercase().contains("gpu") || e.contains("ffmpeg") => {
+            eprintln!("monitor skipped: {e}")
+        }
+        Err(e) => panic!("{e}"),
+    }
+    match b.preview_mix(&p, &v) {
+        Ok(wav) => assert_eq!(&wav[0..4], b"RIFF"),
+        Err(e) if e.contains("ffmpeg") => eprintln!("sound skipped: {e}"),
+        Err(e) => panic!("{e}"),
+    }
+}

@@ -60,7 +60,70 @@ export const api = {
   chatSend: (project: string, video: string, cli: CliName, model: string | null, message: string, deepCheck: boolean) =>
     invoke<void>("chat_send", { project, video, cliName: cli, model, message, deepCheck }),
   chatStop: (project: string, video: string) => invoke<void>("chat_stop", { project, video }),
+  timeline: (project: string, video: string) => invoke<Timeline>("timeline", { project, video }),
+  edit: (project: string, video: string, commands: Command[], label?: string, expect?: Record<string, number>) =>
+    invoke<string>("edit", { project, video, commands, label, expect }),
+  tool: (project: string, name: string, args: Record<string, unknown>) =>
+    invoke<string>("tool_call", { project, name, args }),
+  media: (project: string) => invoke<MediaRecord[]>("media", { project }),
+  mediaFrame: (project: string, media: string, secs: number, width: number) =>
+    invoke<string>("media_frame", { project, media, secs, width }),
+  mediaPeaks: (project: string, media: string, buckets: number) =>
+    invoke<number[]>("media_peaks", { project, media, buckets }),
+  frameRaw: (project: string, video: string, frame: number, width: number) =>
+    invoke<unknown>("frame_raw", { project, video, frame, width }).then(bytes),
+  previewMix: (project: string, video: string) => invoke<unknown>("preview_mix", { project, video }).then(bytes),
+  scopes: (project: string, video: string, frame: number) => invoke<Scopes>("scopes", { project, video, frame }),
+  presets: () => invoke<ExportPreset[]>("presets"),
+  luts: (project: string) => invoke<string[]>("luts", { project }),
+  jobs: (project: string) => invoke<Job[]>("jobs", { project }),
+  cancelJob: (project: string, id: string) => invoke<void>("cancel_job", { project, id }),
 };
+
+// The timeline as stored (crates/framehand-core/src/timeline.rs).
+export type Prop<T> = T | { keyframes: { t: number; v: T; easing?: string }[] };
+export interface Transform { position?: Prop<[number, number]>; scale?: Prop<number>; rotation?: Prop<number>; opacity?: Prop<number> }
+export type Effect =
+  | { type: "color"; on?: boolean; exposure?: Prop<number>; contrast?: Prop<number>; saturation?: Prop<number>; temperature?: Prop<number>; tint?: Prop<number> }
+  | { type: "lut"; on?: boolean; file: string; strength?: Prop<number> }
+  | { type: "blur"; on?: boolean; radius: Prop<number> }
+  | { type: "vignette"; on?: boolean; amount: Prop<number> };
+export interface BaseItem { id?: string; duration?: number; rev?: number; transform?: Transform; effects?: Effect[] }
+export type Item =
+  | (BaseItem & { type: "clip"; media: string; source_in: { frames: number; rate: string }; volume?: Prop<number>; fit?: string; name?: string })
+  | (BaseItem & { type: "gap"; duration: number })
+  | (BaseItem & { type: "transition"; kind?: string; in_offset: number; out_offset: number })
+  | (BaseItem & { type: "text"; text: string; style?: Record<string, unknown> })
+  | (BaseItem & { type: "shape"; shape: { kind: string; width: number; height: number; radius?: number }; fill?: string; stroke?: string; stroke_width?: number })
+  | (BaseItem & { type: "svg"; source: unknown })
+  | (BaseItem & { type: "character"; character: string; pose?: string })
+  | (BaseItem & { type: "adjustment" });
+export interface Track { id: string; kind: "video" | "audio"; name: string; items: Item[]; muted?: boolean; hidden?: boolean; locked?: boolean; volume?: number }
+export interface Timeline {
+  id: string; name: string; rev: number; memory_version?: string;
+  format: { width: number; height: number; fps: string; sample_rate?: number };
+  tracks: Track[]; markers?: { frame: number; label: string }[];
+}
+export type Command = Record<string, unknown> & { op: string };
+export interface MediaRecord {
+  id: string; name: string; kind: "video" | "audio" | "image" | "svg"; license?: string | null; tags: string[];
+  info: { duration_secs?: number; width?: number; height?: number; fps?: string; sample_rate?: number };
+}
+export interface Scopes { histogram: { r: number[]; g: number[]; b: number[]; luma: number[] }; waveform: string; vectorscope: string }
+export interface ExportPreset { id: string; label: string; preset: string; short_side: number | null; shape: string | null }
+export interface Job {
+  id: string; kind: string; label: string;
+  status: { state: "queued" | "running" | "done" | "failed" | "cancelled"; progress?: number; note?: string; result?: { path?: string }; error?: string };
+}
+
+/** Binary command results arrive as an ArrayBuffer, a typed array or, on
+ * some platforms, a plain list of numbers. */
+function bytes(v: unknown): ArrayBuffer {
+  if (v instanceof ArrayBuffer) return v;
+  if (ArrayBuffer.isView(v)) return v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) as ArrayBuffer;
+  if (Array.isArray(v)) return new Uint8Array(v as number[]).buffer;
+  throw new Error("unexpected binary result");
+}
 
 export function onAgentEvent(f: (video: string, e: AgentEvent) => void): Promise<UnlistenFn> {
   return listen<{ video: string; event: AgentEvent }>("agent-event", (m) => f(m.payload.video, m.payload.event));

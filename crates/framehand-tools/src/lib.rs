@@ -79,6 +79,8 @@ pub struct Workspace {
     comp: Option<Compositor>,
     editors: HashMap<String, Editor>,
     jobs: JobQueue,
+    /// Media kept open for the editor's playback (m5.rs).
+    player: Option<m5::Player>,
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a Value> {
@@ -112,7 +114,8 @@ fn pos(args: &Value) -> ToolResult<Option<[f64; 2]>> {
     }
 }
 
-fn png_bytes(img: &framehand_media::RgbaImage) -> Vec<u8> {
+/// PNG file bytes of a picture.
+pub fn png_bytes(img: &framehand_media::RgbaImage) -> Vec<u8> {
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, img.width, img.height);
@@ -163,6 +166,7 @@ impl Workspace {
             comp: None,
             editors: HashMap::new(),
             jobs: JobQueue::new(1),
+            player: None,
         })
     }
 

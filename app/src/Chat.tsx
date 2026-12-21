@@ -50,7 +50,7 @@ function Event({ e }: { e: AgentEvent }) {
   }
 }
 
-export default function Chat({ project, video, go }: { project: string; video: string; go: (r: Route) => void }) {
+export default function Chat({ project, video, go, docked }: { project: string; video: string; go: (r: Route) => void; docked?: boolean }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [clis, setClis] = useState<CliInfo[]>([]);
   const [cli, setCli] = useState<CliName>("claude");
@@ -109,7 +109,7 @@ export default function Chat({ project, video, go }: { project: string; video: s
   const rev = state?.rev;
   const frames = state?.frames ?? 0;
   useEffect(() => {
-    if (rev === undefined) return;
+    if (rev === undefined || docked) return;
     if (frames === 0) { setImg(null); return; }
     const f = Math.min(frame, Math.max(0, frames - 1));
     const t = setTimeout(() => {
@@ -117,7 +117,7 @@ export default function Chat({ project, video, go }: { project: string; video: s
         .catch((e) => setPreviewError(errText(e)));
     }, 120);
     return () => clearTimeout(t);
-  }, [project, video, rev, frame, frames]);
+  }, [project, video, rev, frame, frames, docked]);
 
   const send = async () => {
     const m = text.trim();
@@ -140,13 +140,15 @@ export default function Chat({ project, video, go }: { project: string; video: s
 
   const installed = clis.find((c) => c.cli === cli);
   return (
-    <div className="chat">
+    <div className={"chat" + (docked ? " docked" : "")}>
       <section className="left">
-        <div className="bar">
-          <button onClick={() => go({ page: "project", project })}>← {state?.name ?? video}</button>
-          <span className="spacer" />
-          <button disabled title="The manual editor comes in M5">Open in editor</button>
-        </div>
+        {!docked && (
+          <div className="bar">
+            <button onClick={() => go({ page: "project", project })}>← {state?.name ?? video}</button>
+            <span className="spacer" />
+            <button className="primary" onClick={() => go({ page: "editor", project, video })}>Open in editor</button>
+          </div>
+        )}
         <div className="log-area" ref={logRef}>
           {entries.length === 0 && <p className="muted">Tell the agent what to make. It edits this video with Framehand's tools; you see each step here and the result on the right.</p>}
           {entries.map((x, i) => x.role === "user"
@@ -177,7 +179,7 @@ export default function Chat({ project, video, go }: { project: string; video: s
           )}
         </div>
       </section>
-      <aside className="right">
+      {!docked && <aside className="right">
         <div className="preview" style={{ aspectRatio: state ? `${state.width} / ${state.height}` : "16 / 9" }}>
           {img ? <img src={img} alt="preview" /> : <span className="muted">{frames === 0 ? "Empty timeline" : previewError || "Rendering…"}</span>}
         </div>
@@ -204,7 +206,7 @@ export default function Chat({ project, video, go }: { project: string; video: s
           {cps.length === 0 && <li className="muted">None yet. One is saved after every agent turn.</li>}
         </ul>
         <Proposals project={project} />
-      </aside>
+      </aside>}
     </div>
   );
 }

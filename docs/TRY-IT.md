@@ -117,10 +117,10 @@ Music without a license on record is refused.
 
 ## 5. The desktop app (M4)
 
-Each Windows build has the app two ways: `framehand-app.exe` in the zip, and
-an installer (`...-setup.exe`). Use the zip for now: FFmpeg sits next to the
-app there, and the installer doesn't carry FFmpeg yet, so importing and
-exporting media only work from the zip.
+Each Windows build has the app two ways: an installer (`...-setup.exe`) and
+`framehand-app.exe` in the zip. Both carry FFmpeg, so nothing else needs
+installing for editing. Each pull request's checks also make a debug
+installer you can try before merging (under the run's Artifacts).
 
 Before you start, install Claude Code and/or Codex and sign in to each once in
 a terminal (`claude`, `codex`). Framehand runs those programs as you; it never
@@ -147,5 +147,35 @@ Stop ends the agent's turn. A turn's usage (cost or tokens, as the CLI reports
 it) shows at the end of the turn. Only Framehand's own tools are allowed for
 the agent; anything else it asks to do is declined and shown in the chat.
 
-The manual editor (timeline, inspector) comes in M5, so "Open in editor" is
-greyed out.
+"Open in editor" switches to the manual editor (section 6).
+
+## 6. The manual editor (M5)
+
+Open a video and press "Open in editor". Everything you do there is the same
+edit an agent would make, one undo step each, so the agent and you can work
+on the same video. "Agent" docks the chat on the right to watch it edit live.
+
+- **Media:** "Import" copies files into the project; type the license first
+  (it's recorded with each file). Click a file to see it in the source
+  monitor, mark in and out, then "Overwrite" or "Insert" at the playhead on the
+  selected track. You can also drag a file onto the timeline.
+- **Timeline:** drag a clip to move it (also to another track of the same
+  kind), drag an edge to trim it (hold Shift to ripple), click the ruler to
+  move the playhead. Ctrl+scroll zooms. H hides a video track, M mutes an
+  audio track, L locks a track.
+- **Keys:** Space play/pause, J/K/L back/stop/forward, Left/Right one frame
+  (Shift: one second), S split at the playhead, Delete (Shift+Delete closes
+  the gap), Ctrl+Z / Ctrl+Shift+Z.
+- **Inspector:** text, colours, volume, fit, position, scale, rotation and
+  opacity. The diamond sets a keyframe at the playhead; once a value has
+  keyframes, changing it adds one.
+- **Colour:** exposure, contrast, saturation, temperature and tint, LUTs
+  (`.cube`, "Import LUT"), blur and vignette on the selected clip. "Add
+  adjustment item" grades everything below it for its time span. The
+  histogram, waveform and vectorscope follow the playhead.
+- **Mixer:** a fader and mute per track.
+- **Export:** YouTube 1080p and 4K, Shorts/Reels/TikTok, a small 720p file,
+  H.265, a ProRes master and lossless. Exports run in the background; "Show
+  in folder" opens the file when it's done.
+- **Captions** in the top bar transcribes the video with whisper. The first
+  time, it downloads the speech model (about 150 MB), so it needs internet once.

@@ -273,7 +273,9 @@ pub fn blur(img: &mut RgbaImage, radius: f64) {
     // Premultiply so transparent pixels don't bleed their colour.
     let mut buf: Vec<f32> = img
         .data
-        .as_chunks::<4>().0.iter()
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| {
             let a = p[3] as f32 / 255.0;
             [
@@ -294,7 +296,13 @@ pub fn blur(img: &mut RgbaImage, radius: f64) {
         box_h(&buf, &mut tmp, w, h, r);
         box_v(&tmp, &mut buf, w, h, r);
     }
-    for (p, q) in img.data.as_chunks_mut::<4>().0.iter_mut().zip(buf.as_chunks::<4>().0.iter()) {
+    for (p, q) in img
+        .data
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(buf.as_chunks::<4>().0.iter())
+    {
         let a = q[3];
         let inv = if a > 0.0 { 255.0 / a } else { 0.0 };
         p[0] = (q[0] * inv).clamp(0.0, 255.0).round() as u8;

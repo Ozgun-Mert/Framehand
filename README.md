@@ -33,6 +33,10 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
 - M4 app shell: the desktop app (`app/`). Make projects and videos, chat with
   Claude Code or Codex about a video, watch each tool call and a live preview,
   undo or restore checkpoints, and accept or reject memory changes.
+- M5 manual editor: timeline with trim tools, source and program monitors with
+  playback, inspector with keyframes, colour and effects (LUTs, blur,
+  vignette, adjustment items) with scopes, mixer, captions and export presets.
+  The Windows installer carries a checksum-checked FFmpeg.
 
 `docs/TRY-IT.md` shows what to run, including on Windows.
 
