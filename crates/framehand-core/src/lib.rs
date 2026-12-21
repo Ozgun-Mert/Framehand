@@ -9,6 +9,7 @@
 //! - [`summary`]: compact text views for agents
 
 pub mod commands;
+pub mod effect;
 pub mod history;
 pub mod ids;
 pub mod jobs;
@@ -21,6 +22,7 @@ pub mod time;
 pub mod timeline;
 
 pub use commands::{Command, Edge, EditError, PlaceMode};
+pub use effect::{Effect, EffectAt, EffectKind};
 pub use history::{Applied, Author, Editor, History, Transaction};
 pub use time::{Frames, Range, Rational, RationalTime};
 pub use timeline::{Format, Item, Timeline, Track, TrackKind};

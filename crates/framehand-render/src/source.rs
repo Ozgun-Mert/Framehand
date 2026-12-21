@@ -24,6 +24,10 @@ pub trait FrameSource {
     fn character(&self, id: &str) -> RenderResult<Arc<Character>> {
         Err(RenderError::Missing(format!("character {id}")))
     }
+    /// A LUT from the project's `luts/` folder.
+    fn lut(&mut self, file: &str) -> RenderResult<Arc<crate::color::Lut>> {
+        Err(RenderError::Missing(format!("LUT {file}")))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +48,8 @@ pub struct MediaSource {
     stills: HashMap<String, Arc<RgbaImage>>,
     svgs: HashMap<String, Arc<String>>,
     characters: HashMap<String, Arc<Character>>,
+    luts_dir: Option<PathBuf>,
+    luts: HashMap<String, Arc<crate::color::Lut>>,
     cache: VecDeque<((String, i64), Arc<RgbaImage>)>,
     pub cache_frames: usize,
 }
@@ -74,6 +80,8 @@ impl MediaSource {
             stills: HashMap::new(),
             svgs: HashMap::new(),
             characters: HashMap::new(),
+            luts_dir: None,
+            luts: HashMap::new(),
             cache: VecDeque::new(),
             cache_frames: 24,
         }
@@ -91,7 +99,8 @@ impl MediaSource {
                 let p = project.media_path(&m);
                 (m, p)
             }),
-        ))
+        )
+        .with_luts(project.root().join("luts")))
     }
 
     /// Use the characters of this memory version (the timeline's pin).
@@ -101,6 +110,12 @@ impl MediaSource {
             .iter()
             .map(|(k, v)| (k.clone(), Arc::new(v.clone())))
             .collect();
+        self
+    }
+
+    /// Where `lut` effects find their `.cube` files.
+    pub fn with_luts(mut self, dir: PathBuf) -> Self {
+        self.luts_dir = Some(dir);
         self
     }
 
@@ -207,5 +222,21 @@ impl FrameSource for MediaSource {
         );
         self.svgs.insert(id.to_string(), text.clone());
         Ok(text)
+    }
+
+    fn lut(&mut self, file: &str) -> RenderResult<Arc<crate::color::Lut>> {
+        if let Some(l) = self.luts.get(file) {
+            return Ok(l.clone());
+        }
+        let dir = self
+            .luts_dir
+            .as_ref()
+            .ok_or_else(|| RenderError::Missing(format!("LUT {file} (no luts folder)")))?;
+        if file.contains(['/', '\\']) || file.starts_with('.') {
+            return Err(RenderError::Missing(format!("LUT {file}")));
+        }
+        let l = Arc::new(crate::color::Lut::load(&dir.join(file))?);
+        self.luts.insert(file.to_string(), l.clone());
+        Ok(l)
     }
 }

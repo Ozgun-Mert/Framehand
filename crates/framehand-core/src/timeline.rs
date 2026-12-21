@@ -99,6 +99,16 @@ pub struct Track {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,
+    /// Linear gain for the track's sound (the mixer fader), 1 = unchanged.
+    #[serde(default = "one_f", skip_serializing_if = "is_one")]
+    pub volume: f64,
+}
+
+fn one_f() -> f64 {
+    1.0
+}
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
 }
 
 /// Anything that can sit in a track.
@@ -186,6 +196,9 @@ pub struct Clip {
     /// Linear gain, 1 = unchanged.
     #[serde(default = "one")]
     pub volume: Prop<f64>,
+    /// Colour and effects on this clip's picture, applied in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::effect::Effect>,
     #[serde(default)]
     pub rev: u64,
 }
@@ -385,13 +398,13 @@ impl CharacterClip {
     }
 }
 
-/// Effects and colour applied to everything below it. Stored from M1, rendered from M5.
+/// Effects and colour applied to the picture of every track below it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AdjustmentClip {
     pub id: String,
     pub duration: Frames,
     #[serde(default)]
-    pub effects: Vec<serde_json::Value>,
+    pub effects: Vec<crate::effect::Effect>,
     #[serde(default)]
     pub rev: u64,
 }
@@ -548,6 +561,7 @@ impl Track {
             muted: false,
             hidden: false,
             locked: false,
+            volume: 1.0,
         }
     }
 

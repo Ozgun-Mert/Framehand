@@ -89,13 +89,24 @@ pub fn item_line(item: &Item, range: Range, _tl: &Timeline) -> String {
     });
     let rev = item.rev();
     let id = item.id().unwrap_or("-");
+    let fx = |e: &[crate::effect::Effect]| {
+        if e.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " fx[{}]",
+                e.iter().map(|e| e.label()).collect::<Vec<_>>().join(", ")
+            )
+        }
+    };
     match item {
         Item::Clip(c) => format!(
-            "{id} clip {} media {} from {}@{}{} rev {rev}",
+            "{id} clip {} media {} from {}@{}{}{} rev {rev}",
             span(range),
             c.media,
             c.source_in.frames,
             c.source_in.rate,
+            fx(&c.effects),
             anim(animated)
         ),
         Item::Text(x) => format!(
@@ -134,9 +145,9 @@ pub fn item_line(item: &Item, range: Range, _tl: &Timeline) -> String {
             anim(animated)
         ),
         Item::Adjustment(x) => format!(
-            "{id} adjustment {} {} effects rev {rev}",
+            "{id} adjustment {}{} rev {rev}",
             span(range),
-            x.effects.len()
+            fx(&x.effects)
         ),
         Item::Gap(_) | Item::Transition(_) => format!("{id} {}", item.kind()),
     }

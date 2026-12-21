@@ -17,6 +17,11 @@ pub struct ExportOptions {
     /// Render only this frame range (default: the whole timeline).
     #[serde(default)]
     pub range: Option<framehand_core::Range>,
+    /// Scale so the shorter side has this many pixels, keeping the shape
+    /// (1080 for a 1080p file whether the video is wide or tall). Default:
+    /// the video's own size.
+    #[serde(default)]
+    pub short_side: Option<u32>,
 }
 
 impl Default for ExportOptions {
@@ -24,8 +29,96 @@ impl Default for ExportOptions {
         Self {
             preset: Preset::H264,
             range: None,
+            short_side: None,
         }
     }
+}
+
+/// Output size for a frame size and an optional short side, rounded to even.
+pub fn output_size(frame: (u32, u32), short_side: Option<u32>) -> (u32, u32) {
+    let even = |v: f64| ((v / 2.0).round() as u32 * 2).max(2);
+    match short_side {
+        None => frame,
+        Some(s) => {
+            let (w, h) = (frame.0 as f64, frame.1 as f64);
+            let k = s as f64 / w.min(h);
+            (even(w * k), even(h * k))
+        }
+    }
+}
+
+/// A named export preset for the export panel and agents.
+#[derive(Debug, Clone, Serialize)]
+pub struct NamedPreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub preset: Preset,
+    pub short_side: Option<u32>,
+    /// The frame shape it's meant for, if any ("vertical").
+    pub shape: Option<&'static str>,
+}
+
+/// Export presets (plan 10.1: YouTube, Shorts/Reels/TikTok, H.264/H.265).
+pub fn named_presets() -> Vec<NamedPreset> {
+    let p = |id, label, preset, short_side, shape| NamedPreset {
+        id,
+        label,
+        preset,
+        short_side,
+        shape,
+    };
+    vec![
+        p(
+            "youtube_1080p",
+            "YouTube 1080p (H.264)",
+            Preset::H264,
+            Some(1080),
+            Some("landscape"),
+        ),
+        p(
+            "youtube_4k",
+            "YouTube 4K (H.264)",
+            Preset::H264,
+            Some(2160),
+            Some("landscape"),
+        ),
+        p(
+            "shorts",
+            "Shorts, Reels, TikTok 1080x1920 (H.264)",
+            Preset::H264,
+            Some(1080),
+            Some("vertical"),
+        ),
+        p(
+            "web_720p",
+            "Small web file 720p (H.264)",
+            Preset::H264,
+            Some(720),
+            None,
+        ),
+        p(
+            "h265",
+            "Smaller file, own size (H.265)",
+            Preset::H265,
+            None,
+            None,
+        ),
+        p(
+            "prores",
+            "ProRes 422 HQ master, own size",
+            Preset::Prores,
+            None,
+            None,
+        ),
+        p("h264", "H.264, own size", Preset::H264, None, None),
+        p(
+            "lossless",
+            "Lossless (PNG in MKV)",
+            Preset::Lossless,
+            None,
+            None,
+        ),
+    ]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,8 +154,12 @@ pub fn audio_plan(tl: &Timeline, src: &dyn FrameSource) -> Vec<AudioPiece> {
                 source_secs: c.source_in.secs(),
                 at_secs: fps.frames_to_secs(p.range.start),
                 duration_secs: fps.frames_to_secs(p.range.duration),
-                gain: c.volume.at(0).max(0.0),
-                envelope: gain_envelope(&c.volume, fps, p.range.duration),
+                // The track fader multiplies the clip's own volume.
+                gain: c.volume.at(0).max(0.0) * track.volume,
+                envelope: gain_envelope(&c.volume, fps, p.range.duration)
+                    .into_iter()
+                    .map(|(t, g)| (t, g * track.volume))
+                    .collect(),
             });
         }
     }
@@ -148,7 +245,7 @@ pub fn export(
         &tmp_audio,
     )?;
 
-    let size = (tl.format.width, tl.format.height);
+    let size = output_size((tl.format.width, tl.format.height), opts.short_side);
     let started = Instant::now();
     let result = (|| {
         let mut enc = Encoder::start(sc, out, size, fps, opts.preset, Some(&tmp_audio))?;
@@ -157,7 +254,7 @@ pub fn export(
             if !progress(i as u64, total) {
                 return Err(RenderError::Cancelled);
             }
-            let img = comp.render_frame(tl, f, src)?;
+            let img = comp.render_frame_sized(tl, f, src, size)?;
             enc.push(&img.data)?;
         }
         progress(total, total);
@@ -175,4 +272,67 @@ pub fn export(
         codec,
         render_fps: range.duration as f64 / seconds.max(1e-6),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::FrameSource;
+    use framehand_core::media::{MediaInfo, MediaRecord};
+    use framehand_media::RgbaImage;
+    use std::sync::Arc;
+
+    struct Src(MediaRecord);
+    impl FrameSource for Src {
+        fn record(&self, id: &str) -> Option<&MediaRecord> {
+            (id == self.0.id).then_some(&self.0)
+        }
+        fn picture(&mut self, _: &str, _: i64) -> RenderResult<Arc<RgbaImage>> {
+            unreachable!()
+        }
+        fn svg(&mut self, _: &str) -> RenderResult<Arc<String>> {
+            unreachable!()
+        }
+        fn path(&self, _: &str) -> Option<PathBuf> {
+            Some("song.wav".into())
+        }
+    }
+
+    #[test]
+    fn track_fader_scales_clip_volume() {
+        let tl: Timeline = serde_json::from_value(serde_json::json!({
+            "id": "v", "name": "v", "format": {"width": 64, "height": 36, "fps": "25/1"},
+            "tracks": [
+                {"id": "a1", "kind": "audio", "name": "A1", "volume": 0.5, "items": [
+                    {"type": "clip", "id": "c", "media": "m", "source_in": {"frames": 0, "rate": "25/1"},
+                     "duration": 50, "volume": {"keyframes": [{"t": 0, "v": 1.0}, {"t": 25, "v": 0.0}]}}
+                ]},
+                {"id": "a2", "kind": "audio", "name": "A2", "muted": true, "items": [
+                    {"type": "clip", "id": "d", "media": "m", "source_in": {"frames": 0, "rate": "25/1"}, "duration": 50}
+                ]}
+            ]
+        }))
+        .unwrap();
+        let src = Src(MediaRecord {
+            id: "m".into(),
+            name: "m".into(),
+            kind: MediaKind::Audio,
+            path: "song.wav".into(),
+            linked: true,
+            info: MediaInfo {
+                sample_rate: Some(48_000),
+                ..Default::default()
+            },
+            license: None,
+            tags: vec![],
+            description: None,
+            generated: None,
+            proxy: None,
+            imported_at: 0,
+        });
+        let plan = audio_plan(&tl, &src);
+        assert_eq!(plan.len(), 1, "the muted track is left out");
+        assert_eq!(plan[0].gain, 0.5);
+        assert_eq!(plan[0].envelope.first(), Some(&(0.0, 0.5)));
+    }
 }

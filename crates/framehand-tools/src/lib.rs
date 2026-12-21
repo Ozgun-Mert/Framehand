@@ -3,6 +3,7 @@
 //! too, so anything one surface can do, the others can (plan section 4 rule).
 
 mod m3;
+mod m5;
 pub mod specs;
 pub mod timearg;
 mod validate;
@@ -14,7 +15,7 @@ use framehand_core::media::{MediaKind, MediaRecord};
 use framehand_core::project::{ImportMode, Project, StoreError};
 use framehand_core::time::{convert_frames, Frames, Range, RationalTime};
 use framehand_core::timeline::{Item, Timeline, TrackKind};
-use framehand_media::{Preset, Sidecar};
+use framehand_media::Sidecar;
 use framehand_render::{Compositor, MediaSource, Mode};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -543,6 +544,12 @@ impl Workspace {
                     before.id
                 )))
             }
+            "effect_add" => self.effect_add(args),
+            "effect_remove" => self.effect_remove(args),
+            "adjustment_add" => self.adjustment_add(args),
+            "lut_import" => self.lut_import(args),
+            "track_set" => self.track_set(args),
+            "export_presets" => Ok(self.export_presets()),
             "memory_get" => self.memory_get(args),
             "memory_propose_update" => self.memory_propose_update(args),
             "memory_pin" => self.memory_pin(args),
@@ -1302,12 +1309,22 @@ impl Workspace {
 
     fn render_export(&mut self, args: &Value) -> ToolResult<Output> {
         let video = s(args, "video")?.to_string();
-        let preset = match opt_s(args, "preset").unwrap_or("h264") {
-            "h264" => Preset::H264,
-            "h265" => Preset::H265,
-            "lossless" => Preset::Lossless,
-            o => return bad(format!("unknown preset {o}")),
+        let name = opt_s(args, "preset").unwrap_or("h264");
+        let Some(named) = framehand_render::named_presets()
+            .into_iter()
+            .find(|p| p.id == name)
+        else {
+            let ids: Vec<_> = framehand_render::named_presets()
+                .iter()
+                .map(|p| p.id)
+                .collect();
+            return bad(format!(
+                "unknown preset {name} (use one of {})",
+                ids.join(", ")
+            ));
         };
+        let preset = named.preset;
+        let short_side = named.short_side;
         let tl = self.timeline(&video)?;
         if tl.duration() == 0 {
             return bad("the video is empty");
@@ -1315,7 +1332,7 @@ impl Workspace {
         let sc = self.sidecar()?;
         let root = self.project.root().to_path_buf();
         let out = self.project.renders_dir(&video).join(format!(
-            "{video}-rev{}.{}",
+            "{video}-rev{}-{name}.{}",
             tl.rev,
             preset.extension()
         ));
@@ -1327,7 +1344,7 @@ impl Workspace {
             let mut src = MediaSource::for_project(&project, sc.clone(), Mode::Export)
                 .map_err(|e| e.to_string())?
                 .with_memory(&memory);
-            let opts = framehand_render::ExportOptions { preset, range: None };
+            let opts = framehand_render::ExportOptions { preset, range: None, short_side };
             let r = framehand_render::export(&mut comp, &tl, &mut src, &sc, &out2, &opts, &mut |d, t| {
                 p.set(d as f32 / t.max(1) as f32, format!("frame {d}/{t}"));
                 !p.cancelled()
