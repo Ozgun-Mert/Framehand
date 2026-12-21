@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/framehand-core", "crates/framehand-media", "crates/framehand-render"]
+members = [
+    "crates/framehand-core",
+    "crates/framehand-media",
+    "crates/framehand-render",
+    "crates/framehand-tools",
+    "crates/framehand-mcp",
+    "crates/framehand-cli",
+]
 exclude = ["spikes"]
 
 [workspace.package]
@@ -12,6 +19,9 @@ repository = "https://github.com/Ozgun-Mert/Framehand"
 [workspace.dependencies]
 framehand-core = { path = "crates/framehand-core" }
 framehand-media = { path = "crates/framehand-media" }
+framehand-render = { path = "crates/framehand-render" }
+framehand-tools = { path = "crates/framehand-tools" }
+framehand-mcp = { path = "crates/framehand-mcp" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

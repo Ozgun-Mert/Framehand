@@ -70,11 +70,27 @@ pub struct Applied {
     pub removed: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Step {
     label: String,
     author: Author,
     before: Timeline,
+}
+
+/// Undo/redo history that can be saved next to a timeline, so undo works
+/// across processes (the app, the MCP server and the CLI).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct History {
+    /// Revision of the timeline this history belongs to.
+    pub rev: u64,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+}
+
+impl History {
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
 }
 
 /// Holds a timeline and its undo/redo history.
@@ -100,6 +116,28 @@ impl Editor {
             redo: vec![],
             ids,
             max_undo: 500,
+        }
+    }
+
+    /// An editor that continues a saved history. The history is used only
+    /// if it belongs to this exact timeline revision; otherwise it starts
+    /// empty (the timeline was changed by something that kept no history).
+    pub fn with_history(timeline: Timeline, history: History) -> Self {
+        let mut e = Self::new(timeline);
+        if history.rev == e.timeline.rev {
+            e.undo = history.undo;
+            e.redo = history.redo;
+        }
+        e
+    }
+
+    /// The history to save, keeping the newest `keep` undo and redo steps.
+    pub fn history(&self, keep: usize) -> History {
+        let tail = |v: &Vec<Step>| v[v.len().saturating_sub(keep)..].to_vec();
+        History {
+            rev: self.timeline.rev,
+            undo: tail(&self.undo),
+            redo: tail(&self.redo),
         }
     }
 

@@ -2,7 +2,7 @@
 //! source of truth; a SQLite index in `cache/` speeds up search and can always
 //! be rebuilt from the JSON.
 
-use crate::history::{Applied, Transaction};
+use crate::history::{Applied, History, Transaction};
 use crate::ids::IdGen;
 use crate::media::{MediaKind, MediaRecord};
 use crate::timeline::{Format, Timeline};
@@ -286,6 +286,20 @@ impl Project {
 
     pub fn save_timeline(&self, tl: &Timeline) -> StoreResult<()> {
         write_json_atomic(&self.video_dir(&tl.id).join("timeline.json"), tl)
+    }
+
+    /// The saved undo/redo history of a video (`history.json`), if any.
+    pub fn load_history(&self, video: &str) -> StoreResult<Option<History>> {
+        let p = self.video_dir(video).join("history.json");
+        if !p.is_file() {
+            return Ok(None);
+        }
+        // A damaged history only costs undo steps, never the timeline.
+        Ok(read_json(&p).ok())
+    }
+
+    pub fn save_history(&self, video: &str, history: &History) -> StoreResult<()> {
+        write_json_atomic(&self.video_dir(video).join("history.json"), history)
     }
 
     /// Append a transaction to the video's command log (`commands.jsonl`).

@@ -20,7 +20,7 @@ pub mod time;
 pub mod timeline;
 
 pub use commands::{Command, Edge, EditError, PlaceMode};
-pub use history::{Applied, Author, Editor, Transaction};
+pub use history::{Applied, Author, Editor, History, Transaction};
 pub use time::{Frames, Range, Rational, RationalTime};
 pub use timeline::{Format, Item, Timeline, Track, TrackKind};
 

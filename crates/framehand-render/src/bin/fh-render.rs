@@ -131,6 +131,7 @@ fn demo(folder: PathBuf) -> Res<()> {
     let tl = p.create_video("Demo", None)?;
     let mut ed = Editor::new(tl);
     let add_track = |kind| Command::AddTrack {
+        id: None,
         kind,
         name: None,
         index: None,

@@ -134,3 +134,67 @@ pub fn peaks(
         })
         .collect())
 }
+
+/// Silent stretches `(start, end)` in seconds of the source, between
+/// `from_secs` and `from_secs + duration_secs`. Uses FFmpeg's silencedetect.
+pub fn detect_silences(
+    sc: &Sidecar,
+    path: &Path,
+    from_secs: f64,
+    duration_secs: f64,
+    noise_db: f64,
+    min_secs: f64,
+) -> MediaResult<Vec<(f64, f64)>> {
+    let out = sc
+        .command(&sc.ffmpeg)
+        .args([
+            "-hide_banner",
+            "-nostdin",
+            "-v",
+            "info",
+            "-ss",
+            &ts(from_secs),
+            "-t",
+            &ts(duration_secs),
+            "-i",
+        ])
+        .arg(path)
+        .args([
+            "-map",
+            "0:a:0",
+            "-af",
+            &format!("silencedetect=n={noise_db}dB:d={min_secs}"),
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()?;
+    if !out.status.success() {
+        return Err(MediaError::Tool {
+            tool: "ffmpeg",
+            stderr: String::from_utf8_lossy(&out.stderr).into(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stderr);
+    let num = |line: &str, key: &str| -> Option<f64> {
+        let rest = &line[line.find(key)? + key.len()..];
+        rest.split_whitespace()
+            .next()?
+            .trim_end_matches('|')
+            .parse()
+            .ok()
+    };
+    let mut spans = vec![];
+    let mut start: Option<f64> = None;
+    for line in text.lines() {
+        if let Some(s) = num(line, "silence_start: ") {
+            start = Some(s.max(0.0));
+        } else if let Some(e) = num(line, "silence_end: ") {
+            spans.push((start.take().unwrap_or(0.0) + from_secs, e + from_secs));
+        }
+    }
+    if let Some(s) = start {
+        spans.push((s + from_secs, from_secs + duration_secs));
+    }
+    Ok(spans)
+}

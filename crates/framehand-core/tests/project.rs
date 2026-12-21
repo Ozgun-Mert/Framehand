@@ -24,6 +24,7 @@ fn create_open_and_save() {
     let txn = Transaction::user(
         "add track",
         vec![Command::AddTrack {
+            id: None,
             kind: TrackKind::Video,
             name: None,
             index: None,
