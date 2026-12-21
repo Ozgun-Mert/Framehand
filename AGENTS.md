@@ -36,6 +36,8 @@ crates/
   framehand-mcp/        MCP server (rmcp, stdio) over framehand-tools
   framehand-cli/        the `framehand` binary: `<tool> --key value`, `init`,
                         `tools`, `mcp`
+  framehand-kokoro/     the `framehand-kokoro` voice program: Kokoro on ONNX
+                        Runtime, with espeak-ng run as a separate program
   framehand-agents/     drivers for the official Claude Code and Codex CLIs
                         (stream-json and App Server), chat sessions with a
                         checkpoint per turn; `fh-fake-cli` stands in for both
@@ -47,11 +49,12 @@ docs/                   how to try each milestone; docs/examples/ has memory
                         files (a character rig, a style kit, a recipe)
 spikes/                 M0 experiments (own workspace), see spikes/README.md
 .github/workflows/      CI (Linux and Windows), spikes, Windows builds
-packaging/              scripts that fetch and check the bundled sidecars
-                        (FFmpeg) for the Windows build
+packaging/              scripts that fetch the bundled sidecars (FFmpeg, Kokoro,
+                        ONNX Runtime, espeak-ng) from official sources, check
+                        them against checksums.sha256 and stage the installer
 ```
 
-Planned, added in their milestones: polish (M6), Higgsfield generation with
+Planned, added in their milestones: Higgsfield generation with
 the user's own subscription (M7), and voice prompts, auto vertical crop,
 platform presets and footage search (M8).
 
@@ -72,6 +75,11 @@ Key ideas in the code:
   preview and export alike. Golden-frame tests in
   `crates/framehand-render/tests/golden.rs` guard it; run them with
   `UPDATE_GOLDEN=1` after an intended visual change and review the PNGs.
+- Agents started by Framehand only get Framehand's MCP tools: Claude Code's
+  built-in tools are blocked (`--disallowedTools`) and Codex asks before any
+  command, which the driver declines. Keep it that way.
+- Tool arguments never reach paths outside the project: ids are checked
+  before they become paths, and only media files are imported.
 - Tests that need FFmpeg or a GPU adapter skip with a message when those are
   missing. CI installs FFmpeg and uses a software adapter.
 

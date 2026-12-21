@@ -37,6 +37,10 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
   playback, inspector with keyframes, colour and effects (LUTs, blur,
   vignette, adjustment items) with scopes, mixer, captions and export presets.
   The Windows installer carries a checksum-checked FFmpeg.
+- M6 polish: GPU encoding picked automatically (NVIDIA, AMD or Intel, CPU
+  fallback), proxies for smooth playback, templates, OTIO export, crash
+  recovery, and an installer that includes FFmpeg and the Kokoro voice. Agents
+  started by Framehand only get Framehand's own tools.
 
 `docs/TRY-IT.md` shows what to run, including on Windows.
 
@@ -61,5 +65,6 @@ Copyright (c) 2026 Özgün Mert Sahin.
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for
 personal and other non-commercial use; commercial use is not allowed.
 
-The FFmpeg build that ships next to Framehand is a separate program under its
-own license (GPL), not covered by Framehand's license.
+The FFmpeg and espeak-ng builds that ship next to Framehand are separate
+programs under their own license (GPL), not covered by Framehand's license.
+Their notices are in the `licenses/` folder of the installer.
