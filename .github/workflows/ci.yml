@@ -121,15 +121,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             librsvg2-dev libxdo-dev libssl-dev ffmpeg mesa-vulkan-drivers
-      # The same pinned, checksum-checked FFmpeg and Kokoro the installer carries.
-      - name: Sidecars (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          packaging/stage-windows.sh debug
-          echo "FRAMEHAND_FFMPEG_DIR=$(cygpath -w "$PWD/target/sidecars")" >> "$GITHUB_ENV"
-          echo "FRAMEHAND_KOKORO_DIR=$(cygpath -w "$PWD/target/sidecars/kokoro")" >> "$GITHUB_ENV"
-          echo "FRAMEHAND_KOKORO=$(cygpath -w "$PWD/target/debug/framehand-kokoro.exe")" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -148,6 +139,15 @@ jobs:
           workspaces: |
             . -> target
             app/src-tauri -> target
+      # After the cache restore, which replaces target/. The same pinned, checksum-checked FFmpeg and Kokoro the installer carries.
+      - name: Sidecars (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          packaging/stage-windows.sh debug
+          echo "FRAMEHAND_FFMPEG_DIR=$(cygpath -w "$PWD/.sidecars")" >> "$GITHUB_ENV"
+          echo "FRAMEHAND_KOKORO_DIR=$(cygpath -w "$PWD/.sidecars/kokoro")" >> "$GITHUB_ENV"
+          echo "FRAMEHAND_KOKORO=$(cygpath -w "$PWD/target/debug/framehand-kokoro.exe")" >> "$GITHUB_ENV"
       - run: cargo fmt --manifest-path app/src-tauri/Cargo.toml -- --check
       - run: cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Fake agent CLI for the app's chat test

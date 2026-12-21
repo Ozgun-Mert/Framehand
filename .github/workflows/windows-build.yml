@@ -82,9 +82,9 @@ jobs:
           find target/release spikes/target/release app/src-tauri/target/release -maxdepth 1 -name '*.exe' \
             -exec cp {} "dist/${name}/" \; 2>/dev/null || true
           installer=$(find app/src-tauri/target/release/bundle/nsis -name '*.exe' 2>/dev/null | head -1)
-          cp target/sidecars/ffmpeg.exe target/sidecars/ffprobe.exe "dist/${name}/"
-          cp -r target/sidecars/licenses "dist/${name}/licenses"
-          cp -r target/sidecars/kokoro "dist/${name}/kokoro"
+          cp .sidecars/ffmpeg.exe .sidecars/ffprobe.exe "dist/${name}/"
+          cp -r .sidecars/licenses "dist/${name}/licenses"
+          cp -r .sidecars/kokoro "dist/${name}/kokoro"
           cp LICENSE "dist/${name}/licenses/Framehand-LICENSE.txt"
           [ -f spikes/README.md ] && cp spikes/README.md "dist/${name}/SPIKES.md"
           [ -f docs/TRY-IT.md ] && cp docs/TRY-IT.md "dist/${name}/TRY-IT.md"
