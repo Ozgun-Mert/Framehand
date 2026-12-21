@@ -1,0 +1,423 @@
+//! What the app's screens ask for (plan section 7, M4), kept apart from Tauri
+//! so it can be tested headless. Every timeline change goes through the same
+//! tool layer agents use (RULES 9); changes made here are the user's.
+
+use framehand_agents::detect::{self, CliInfo};
+use framehand_agents::session::{ChatSession, ChatSetup, StopHandle};
+use framehand_agents::{AgentEvent, Cli};
+use framehand_core::memory::MemoryStore;
+use framehand_core::project::Project;
+use framehand_core::{Author, Format, Rational};
+use framehand_tools::Workspace;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub type Res<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub projects_dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectEntry {
+    pub path: PathBuf,
+    pub name: String,
+    pub videos: usize,
+    pub format: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VideoState {
+    pub id: String,
+    pub name: String,
+    pub rev: u64,
+    pub frames: i64,
+    pub fps: f64,
+    pub width: u32,
+    pub height: u32,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckpointInfo {
+    pub id: String,
+    pub label: String,
+    pub rev: u64,
+    pub created_at: u64,
+}
+
+pub struct Backend {
+    settings_file: PathBuf,
+    pub settings: Mutex<Settings>,
+    /// The program agents start for Framehand's MCP tools: this app itself.
+    mcp_command: PathBuf,
+    workspaces: Mutex<HashMap<PathBuf, Arc<Mutex<Workspace>>>>,
+    chats: Mutex<HashMap<String, Arc<Mutex<ChatSession>>>>,
+    stops: Mutex<HashMap<String, StopHandle>>,
+}
+
+fn default_projects_dir() -> PathBuf {
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let docs = home.join("Documents");
+    if docs.is_dir() {
+        docs.join("Framehand")
+    } else {
+        home.join("Framehand")
+    }
+}
+
+fn chat_key(project: &Path, video: &str) -> String {
+    format!("{}|{video}", project.display())
+}
+
+impl Backend {
+    pub fn new(config_dir: &Path, mcp_command: PathBuf) -> Self {
+        let settings_file = config_dir.join("settings.json");
+        let settings = std::fs::read(&settings_file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(|| Settings {
+                projects_dir: default_projects_dir(),
+            });
+        Self {
+            settings_file,
+            settings: Mutex::new(settings),
+            mcp_command,
+            workspaces: Mutex::new(HashMap::new()),
+            chats: Mutex::new(HashMap::new()),
+            stops: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings.lock().expect("settings").clone()
+    }
+
+    pub fn set_projects_dir(&self, dir: PathBuf) -> Res<Settings> {
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let mut s = self.settings.lock().expect("settings");
+        s.projects_dir = dir;
+        if let Some(d) = self.settings_file.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        std::fs::write(
+            &self.settings_file,
+            serde_json::to_vec_pretty(&*s).unwrap_or_default(),
+        )
+        .map_err(err)?;
+        Ok(s.clone())
+    }
+
+    pub fn clis(&self) -> Vec<CliInfo> {
+        detect::detect_all()
+    }
+
+    /// Models for the picker. Codex lists its own; Claude Code has none to
+    /// list, so its documented aliases are offered (any name can be typed).
+    pub fn models(&self, cli: Cli) -> Res<Vec<String>> {
+        match cli {
+            Cli::Claude => Ok(detect::CLAUDE_MODEL_ALIASES
+                .iter()
+                .map(|s| s.to_string())
+                .collect()),
+            Cli::Codex => {
+                let bin = detect::find(Cli::Codex).ok_or("Codex is not installed")?;
+                let tmp = std::env::temp_dir().join("framehand-codex-models");
+                let v =
+                    framehand_agents::codex::CodexDriver::list_models(&bin, &tmp).map_err(err)?;
+                let list = v["data"]
+                    .as_array()
+                    .or(v["models"].as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                Ok(list
+                    .iter()
+                    .filter_map(|m| {
+                        m["id"]
+                            .as_str()
+                            .or(m["model"].as_str())
+                            .or(m.as_str())
+                            .map(String::from)
+                    })
+                    .collect())
+            }
+        }
+    }
+
+    pub fn projects(&self) -> Res<Vec<ProjectEntry>> {
+        let dir = self.settings().projects_dir;
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            return Ok(vec![]);
+        };
+        let mut out = vec![];
+        for e in rd.flatten() {
+            let p = e.path();
+            if !p.join("project.json").is_file() {
+                continue;
+            }
+            let Ok(proj) = Project::open(&p) else {
+                continue;
+            };
+            let f = proj.info().default_format;
+            out.push(ProjectEntry {
+                name: proj.info().name.clone(),
+                videos: proj.videos().map(|v| v.len()).unwrap_or(0),
+                format: format!("{}x{} {}fps", f.width, f.height, f.fps),
+                path: p,
+            });
+        }
+        out.sort_by_key(|p| p.name.to_lowercase());
+        Ok(out)
+    }
+
+    pub fn create_project(&self, name: &str, aspect: &str, fps: u32) -> Res<PathBuf> {
+        let dir = self.settings().projects_dir;
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let (w, h) = match aspect {
+            "vertical" => (1080, 1920),
+            "square" => (1080, 1080),
+            _ => (1920, 1080),
+        };
+        if name.trim().is_empty() {
+            return Err("give the project a name".into());
+        }
+        let format = Format::new(w, h, Rational::fps(fps.clamp(1, 240)));
+        let p = Project::create(&dir, name.trim(), format).map_err(err)?;
+        Ok(p.root().to_path_buf())
+    }
+
+    /// The user's workspace for a project (renders and edits from the app).
+    fn workspace(&self, project: &Path) -> Res<Arc<Mutex<Workspace>>> {
+        let mut map = self.workspaces.lock().expect("workspaces");
+        if let Some(w) = map.get(project) {
+            return Ok(w.clone());
+        }
+        let w = Arc::new(Mutex::new(
+            Workspace::open(project, Author::User).map_err(err)?,
+        ));
+        map.insert(project.to_path_buf(), w.clone());
+        Ok(w)
+    }
+
+    /// Run a tool as the user.
+    pub fn tool(&self, project: &Path, name: &str, args: Value) -> Res<framehand_tools::Output> {
+        let w = self.workspace(project)?;
+        let mut w = w.lock().map_err(err)?;
+        w.call(name, &args).map_err(err)
+    }
+
+    pub fn overview(&self, project: &Path) -> Res<Value> {
+        let p = Project::open(project).map_err(err)?;
+        let f = p.info().default_format;
+        let memory = MemoryStore::new(project).current().map_err(err)?;
+        Ok(json!({
+            "name": p.info().name,
+            "path": project,
+            "format": format!("{}x{} {}fps", f.width, f.height, f.fps),
+            "videos": p.videos().map_err(err)?,
+            "memory": memory.summary(),
+            "auto_approve": p.info().settings.get("memory_auto_approve").and_then(Value::as_bool).unwrap_or(false),
+            "media": p.media().map(|m| m.len()).unwrap_or(0),
+        }))
+    }
+
+    pub fn create_video(&self, project: &Path, name: &str, aspect: Option<&str>) -> Res<String> {
+        let mut args = json!({"name": name});
+        if let Some(a) = aspect.filter(|a| !a.is_empty()) {
+            args["format"] = json!(a);
+        }
+        let out = self.tool(project, "video_create", args)?;
+        out.text
+            .split_whitespace()
+            .find(|w| w.starts_with("vid_"))
+            .map(String::from)
+            .ok_or_else(|| format!("unexpected answer: {}", out.text))
+    }
+
+    pub fn video_state(&self, project: &Path, video: &str) -> Res<VideoState> {
+        let p = Project::open(project).map_err(err)?;
+        let tl = p.load_timeline(video).map_err(err)?;
+        let summary = framehand_core::summary::summary(&tl);
+        Ok(VideoState {
+            id: tl.id.clone(),
+            name: tl.name.clone(),
+            rev: tl.rev,
+            frames: tl.duration(),
+            fps: tl.format.fps.as_f64(),
+            width: tl.format.width,
+            height: tl.format.height,
+            summary,
+        })
+    }
+
+    /// A preview frame as a PNG data URL (the chat screen's live preview).
+    pub fn preview(&self, project: &Path, video: &str, frame: i64, width: u32) -> Res<String> {
+        use base64::Engine;
+        let out = self.tool(
+            project,
+            "render_frames",
+            json!({"video": video, "times": [frame.max(0)], "width": width.clamp(64, 1280)}),
+        )?;
+        let img = out.images.first().ok_or("no frame rendered")?;
+        Ok(format!(
+            "data:{};base64,{}",
+            img.mime,
+            base64::engine::general_purpose::STANDARD.encode(&img.data)
+        ))
+    }
+
+    pub fn chat_history(&self, project: &Path, video: &str) -> Res<Vec<Value>> {
+        Project::open(project)
+            .map_err(err)?
+            .chat(video)
+            .map_err(err)
+    }
+
+    pub fn checkpoints(&self, project: &Path, video: &str) -> Res<Vec<CheckpointInfo>> {
+        let p = Project::open(project).map_err(err)?;
+        Ok(p.checkpoints(video)
+            .map_err(err)?
+            .into_iter()
+            .map(|c| CheckpointInfo {
+                id: c.id,
+                label: c.label,
+                rev: c.rev,
+                created_at: c.created_at,
+            })
+            .collect())
+    }
+
+    pub fn set_auto_approve(&self, project: &Path, on: bool) -> Res<()> {
+        let mut p = Project::open(project).map_err(err)?;
+        p.set_setting("memory_auto_approve", json!(on))
+            .map_err(err)?;
+        // Reopen the workspace so it sees the setting.
+        self.workspaces.lock().expect("workspaces").remove(project);
+        Ok(())
+    }
+
+    pub fn proposals(&self, project: &Path) -> Res<Value> {
+        let w = self.workspace(project)?;
+        let w = w.lock().map_err(err)?;
+        let list = w.memory_proposals().map_err(err)?;
+        Ok(serde_json::to_value(list).unwrap_or_default())
+    }
+
+    pub fn decide_proposal(&self, project: &Path, id: &str, accept: bool) -> Res<String> {
+        let w = self.workspace(project)?;
+        let w = w.lock().map_err(err)?;
+        w.memory_decide(id, accept).map_err(err)
+    }
+
+    fn chat(
+        &self,
+        project: &Path,
+        video: &str,
+        cli: Cli,
+        model: Option<String>,
+    ) -> Res<Arc<Mutex<ChatSession>>> {
+        let key = chat_key(project, video);
+        let mut chats = self.chats.lock().expect("chats");
+        if let Some(c) = chats.get(&key) {
+            let same = c
+                .lock()
+                .map(|c| c.setup().cli == cli && c.setup().model == model)
+                .unwrap_or(false);
+            if same {
+                return Ok(c.clone());
+            }
+            // Another CLI or model: end the old session first.
+            if let Ok(mut old) = c.lock() {
+                old.stop();
+            }
+        }
+        let bin = detect::find(cli).ok_or_else(|| {
+            format!(
+                "{} is not installed or not on PATH. Install it and sign in to it in a terminal first.",
+                cli.label()
+            )
+        })?;
+        let session = ChatSession::new(ChatSetup {
+            project: project.into(),
+            video: video.into(),
+            cli,
+            bin,
+            model,
+            mcp_command: self.mcp_command.clone(),
+            mcp_prefix: vec!["mcp".into()],
+            raw_log: Some(
+                Project::open(project)
+                    .map_err(err)?
+                    .agent_dir(video)
+                    .join("raw.jsonl"),
+            ),
+        });
+        self.stops
+            .lock()
+            .expect("stops")
+            .insert(key.clone(), session.stop_handle());
+        let c = Arc::new(Mutex::new(session));
+        chats.insert(key, c.clone());
+        Ok(c)
+    }
+
+    /// Send a chat message; blocks until the agent's turn ends.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send(
+        &self,
+        project: &Path,
+        video: &str,
+        cli: Cli,
+        model: Option<String>,
+        message: &str,
+        deep_check: bool,
+        on_event: &mut dyn FnMut(&AgentEvent),
+    ) -> Res<()> {
+        let model = model.filter(|m| !m.trim().is_empty());
+        let chat = self.chat(project, video, cli, model)?;
+        let mut chat = chat.lock().map_err(|_| "this chat is busy".to_string())?;
+        chat.send(message, deep_check, on_event).map_err(err)
+    }
+
+    /// Undo, redo or restore a checkpoint, as the user.
+    pub fn history(
+        &self,
+        project: &Path,
+        video: &str,
+        action: &str,
+        id: Option<&str>,
+    ) -> Res<String> {
+        let (name, args) = match action {
+            "undo" => ("undo", json!({"video": video})),
+            "redo" => ("redo", json!({"video": video})),
+            "restore" => (
+                "checkpoint_restore",
+                json!({"video": video, "id": id.ok_or("which checkpoint?")?}),
+            ),
+            other => return Err(format!("unknown action {other}")),
+        };
+        Ok(self.tool(project, name, args)?.text)
+    }
+
+    pub fn stop(&self, project: &Path, video: &str) {
+        if let Some(h) = self
+            .stops
+            .lock()
+            .expect("stops")
+            .get(&chat_key(project, video))
+        {
+            h.stop();
+        }
+    }
+}

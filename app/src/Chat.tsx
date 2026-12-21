@@ -1,0 +1,210 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  AgentEvent, api, ChatEntry, Checkpoint, CliInfo, CliName, errText, onAgentDone, onAgentEvent, VideoState,
+} from "./api";
+import type { Route } from "./App";
+import { fmtTime, Proposals } from "./Project";
+
+function usageLine(u: unknown): string | null {
+  if (!u || typeof u !== "object") return null;
+  const o = u as Record<string, unknown>;
+  const parts: string[] = [];
+  const cost = o.total_cost_usd ?? o.cost_usd;
+  if (typeof cost === "number") parts.push(`$${cost.toFixed(3)}`);
+  const usage = (o.usage ?? o) as Record<string, unknown>;
+  const inTok = usage.input_tokens ?? usage.inputTokens;
+  const outTok = usage.output_tokens ?? usage.outputTokens;
+  if (typeof inTok === "number") parts.push(`${inTok} in`);
+  if (typeof outTok === "number") parts.push(`${outTok} out`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+function short(v: unknown, n = 90): string {
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return s.length > n ? s.slice(0, n) + "…" : s;
+}
+
+function Event({ e }: { e: AgentEvent }) {
+  switch (e.kind) {
+    case "text":
+      return <div className="bubble agent">{e.text}</div>;
+    case "tool_call":
+      return <div className={"log " + (e.framehand ? "tool" : "other")}>→ {e.name} {short(e.input)}</div>;
+    case "tool_result":
+      return e.ok ? <div className="log result">  {short(e.text ?? "done", 140)}</div>
+        : <div className="log bad">  failed: {short(e.text ?? "", 140)}</div>;
+    case "approval_requested":
+      return <div className="log bad">{e.approved ? "allowed" : "declined"}: {short(e.what)}</div>;
+    case "generated":
+      return <div className="log tool">imported {e.media} (made by the agent)</div>;
+    case "checkpoint":
+      return <div className="log muted">checkpoint {e.id}</div>;
+    case "turn_done": {
+      const u = usageLine(e.usage);
+      return u ? <div className="log muted">turn used {u}</div> : null;
+    }
+    case "error":
+      return <div className="log bad">{e.message}</div>;
+    case "started":
+      return <div className="log muted">started {e.model ?? ""}</div>;
+  }
+}
+
+export default function Chat({ project, video, go }: { project: string; video: string; go: (r: Route) => void }) {
+  const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const [clis, setClis] = useState<CliInfo[]>([]);
+  const [cli, setCli] = useState<CliName>("claude");
+  const [models, setModels] = useState<string[]>([]);
+  const [model, setModel] = useState("");
+  const [deep, setDeep] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [state, setState] = useState<VideoState | null>(null);
+  const [frame, setFrame] = useState(0);
+  const [img, setImg] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const [cps, setCps] = useState<Checkpoint[]>([]);
+  const [showSummary, setShowSummary] = useState(false);
+  const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    api.chatHistory(project, video).then((h) => {
+      setEntries(h);
+      const last = [...h].reverse().find((x) => x.role === "user");
+      if (last?.cli) setCli(last.cli);
+      if (last?.model) setModel(last.model);
+    }).catch((e) => setError(errText(e)));
+    api.clis().then(setClis);
+  }, [project, video]);
+
+  useEffect(() => {
+    setModels([]);
+    api.models(cli).then(setModels).catch(() => setModels([]));
+  }, [cli]);
+
+  useEffect(() => {
+    const a = onAgentEvent((v, e) => { if (v === video) setEntries((x) => [...x, { at: Date.now() / 1000, role: "agent", event: e }]); });
+    const b = onAgentDone((v, err) => {
+      if (v !== video) return;
+      setBusy(false);
+      if (err) setError(err);
+      api.checkpoints(project, video).then(setCps);
+    });
+    return () => { a.then((f) => f()); b.then((f) => f()); };
+  }, [project, video]);
+
+  useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [entries]);
+
+  // Watch the timeline: agents edit it from their own process.
+  useEffect(() => {
+    let alive = true;
+    const tick = () => api.videoState(project, video).then((s) => { if (alive) setState((old) => (old && old.rev === s.rev ? old : s)); }).catch(() => {});
+    tick();
+    const t = setInterval(tick, 1000);
+    api.checkpoints(project, video).then(setCps);
+    return () => { alive = false; clearInterval(t); };
+  }, [project, video]);
+
+  const rev = state?.rev;
+  const frames = state?.frames ?? 0;
+  useEffect(() => {
+    if (rev === undefined) return;
+    if (frames === 0) { setImg(null); return; }
+    const f = Math.min(frame, Math.max(0, frames - 1));
+    const t = setTimeout(() => {
+      api.preview(project, video, f, 640).then((u) => { setImg(u); setPreviewError(""); })
+        .catch((e) => setPreviewError(errText(e)));
+    }, 120);
+    return () => clearTimeout(t);
+  }, [project, video, rev, frame, frames]);
+
+  const send = async () => {
+    const m = text.trim();
+    if (!m || busy) return;
+    setError("");
+    setBusy(true);
+    setText("");
+    setEntries((x) => [...x, { at: Date.now() / 1000, role: "user", text: m, cli, deep_check: deep }]);
+    try {
+      await api.chatSend(project, video, cli, model.trim() || null, m, deep);
+    } catch (e) {
+      setBusy(false);
+      setError(errText(e));
+    }
+  };
+
+  const act = async (action: "undo" | "redo" | "restore", id?: string) => {
+    try { await api.history(project, video, action, id); } catch (e) { setError(errText(e)); }
+  };
+
+  const installed = clis.find((c) => c.cli === cli);
+  return (
+    <div className="chat">
+      <section className="left">
+        <div className="bar">
+          <button onClick={() => go({ page: "project", project })}>← {state?.name ?? video}</button>
+          <span className="spacer" />
+          <button disabled title="The manual editor comes in M5">Open in editor</button>
+        </div>
+        <div className="log-area" ref={logRef}>
+          {entries.length === 0 && <p className="muted">Tell the agent what to make. It edits this video with Framehand's tools; you see each step here and the result on the right.</p>}
+          {entries.map((x, i) => x.role === "user"
+            ? <div key={i} className="bubble user">{x.text}{x.deep_check && <span className="tag">deep check</span>}</div>
+            : x.event ? <Event key={i} e={x.event} /> : null)}
+          {busy && <div className="log muted">working…</div>}
+        </div>
+        {error && <p className="error">{error}</p>}
+        <div className="composer">
+          <textarea placeholder="Message the agent" value={text} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+          <div className="row">
+            <select value={cli} onChange={(e) => setCli(e.target.value as CliName)} disabled={busy}>
+              {(clis.length ? clis : [{ cli: "claude", label: "Claude Code" }, { cli: "codex", label: "Codex" }] as CliInfo[])
+                .map((c) => <option key={c.cli} value={c.cli}>{c.label}{c.path ? "" : " (not found)"}</option>)}
+            </select>
+            <input list="models" placeholder="model (default)" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy} />
+            <datalist id="models">{models.map((m) => <option key={m} value={m} />)}</datalist>
+            <label className="check" title="Ask the agent to look over the finished video before it says it's done">
+              <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} /> Deep check
+            </label>
+            <span className="spacer" />
+            {busy ? <button className="danger" onClick={() => api.chatStop(project, video)}>Stop</button>
+              : <button className="primary" disabled={!text.trim()} onClick={send}>Send</button>}
+          </div>
+          {installed && !installed.path && (
+            <p className="muted small">{installed.label} wasn't found. Install it, sign in to it in a terminal, then reopen Framehand.</p>
+          )}
+        </div>
+      </section>
+      <aside className="right">
+        <div className="preview" style={{ aspectRatio: state ? `${state.width} / ${state.height}` : "16 / 9" }}>
+          {img ? <img src={img} alt="preview" /> : <span className="muted">{frames === 0 ? "Empty timeline" : previewError || "Rendering…"}</span>}
+        </div>
+        <div className="row">
+          <input type="range" min={0} max={Math.max(0, frames - 1)} value={Math.min(frame, Math.max(0, frames - 1))}
+            onChange={(e) => setFrame(Number(e.target.value))} disabled={frames === 0} />
+          <span className="mono">{fmtTime(Math.min(frame, frames), state?.fps ?? 30)} / {fmtTime(frames, state?.fps ?? 30)}</span>
+        </div>
+        <div className="row">
+          <button onClick={() => act("undo")} disabled={busy}>Undo</button>
+          <button onClick={() => act("redo")} disabled={busy}>Redo</button>
+          <span className="spacer" />
+          <button onClick={() => setShowSummary(!showSummary)}>{showSummary ? "Hide" : "Show"} timeline</button>
+        </div>
+        {showSummary && <pre className="summary">{state?.summary}</pre>}
+        <h3>Checkpoints</h3>
+        <ul className="cps">
+          {[...cps].reverse().map((c) => (
+            <li key={c.id}>
+              <span title={c.id}>{c.label}</span>
+              <button disabled={busy} onClick={() => act("restore", c.id)}>Restore</button>
+            </li>
+          ))}
+          {cps.length === 0 && <li className="muted">None yet. One is saved after every agent turn.</li>}
+        </ul>
+        <Proposals project={project} />
+      </aside>
+    </div>
+  );
+}

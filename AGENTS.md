@@ -36,15 +36,20 @@ crates/
   framehand-mcp/        MCP server (rmcp, stdio) over framehand-tools
   framehand-cli/        the `framehand` binary: `<tool> --key value`, `init`,
                         `tools`, `mcp`
+  framehand-agents/     drivers for the official Claude Code and Codex CLIs
+                        (stream-json and App Server), chat sessions with a
+                        checkpoint per turn; `fh-fake-cli` stands in for both
+                        in tests (feature `test-clis`)
+app/                    the Tauri app: React + TypeScript UI in `src/`, Rust in
+                        `src-tauri/` (its own cargo workspace). The app exe is
+                        also the MCP server agents start (`framehand-app mcp`)
 docs/                   how to try each milestone; docs/examples/ has memory
                         files (a character rig, a style kit, a recipe)
 spikes/                 M0 experiments (own workspace), see spikes/README.md
 .github/workflows/      CI (Linux and Windows), spikes, Windows builds
 ```
 
-Planned, added in their milestones:
-
-- `app/` (M4): the Tauri app with the React UI.
+Planned, added in their milestones: the manual editor (M5) and polish (M6).
 
 Key ideas in the code:
 
@@ -73,6 +78,11 @@ cargo build --workspace
 cargo test --workspace
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p framehand-agents --features test-clis
+
+# the app (needs Node; on Linux the webkit2gtk 4.1 dev packages)
+cd app && npm ci && npm run build && cd src-tauri && cargo test
+cd app && npx tauri dev
 ```
 
 ## Conventions

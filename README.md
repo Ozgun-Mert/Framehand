@@ -30,6 +30,9 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
   style kit, editing style, story, recipes), rule checks and a deep check,
   speech-to-text with whisper, Kokoro voices with lip-sync, and music that
   ducks under speech.
+- M4 app shell: the desktop app (`app/`). Make projects and videos, chat with
+  Claude Code or Codex about a video, watch each tool call and a live preview,
+  undo or restore checkpoints, and accept or reject memory changes.
 
 `docs/TRY-IT.md` shows what to run, including on Windows.
 

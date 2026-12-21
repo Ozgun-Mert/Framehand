@@ -1,7 +1,7 @@
 # Trying Framehand
 
-What you can run today, from the Windows build zip (`framehand.exe`,
-`fh-render.exe`, `ffmpeg.exe` and `ffprobe.exe` sit together) or from
+What you can run today, from the Windows build zip (`framehand-app.exe`,
+`framehand.exe`, `fh-render.exe`, `ffmpeg.exe` and `ffprobe.exe` sit together) or from
 `cargo build --release`. Rendering needs a GPU; Windows' software adapter
 (WARP) is not supported.
 
@@ -114,3 +114,38 @@ example `{text_file} {out} --voice {voice} --speed {speed}`.
 Import music with its license and tags, for example
 `framehand media_import --path C:\music\calm.mp3 --license "CC0" --tags "[\"music\",\"calm\"]"`.
 Music without a license on record is refused.
+
+## 5. The desktop app (M4)
+
+Each Windows build has the app two ways: `framehand-app.exe` in the zip, and
+an installer (`...-setup.exe`). Use the zip for now: FFmpeg sits next to the
+app there, and the installer doesn't carry FFmpeg yet, so importing and
+exporting media only work from the zip.
+
+Before you start, install Claude Code and/or Codex and sign in to each once in
+a terminal (`claude`, `codex`). Framehand runs those programs as you; it never
+sees your login. Settings shows whether it found them.
+
+1. Open `framehand-app.exe`. Projects live in `Documents\Framehand` (change it
+   in Settings).
+2. Make a project, then a video in it. The video opens in its chat.
+3. Pick Claude Code or Codex and, if you like, a model. Leave the model empty
+   for the CLI's default. Type what you want, for example:
+   "Make a 6 second title card that says Framehand, orange on black."
+4. Each tool call shows in the chat as it runs, and the preview on the right
+   updates when the agent changes the video. Drag the slider to look around.
+5. After every agent turn Framehand saves a checkpoint. Restore one, or use
+   Undo and Redo, to go back.
+6. Tick "Deep check" before sending to have the agent look over the finished
+   video before it says it's done.
+7. When an agent suggests a change to project memory (a character, the style
+   kit), it waits on the project page and in the chat's side panel until you
+   accept or reject it. Tick "Accept the agent's memory changes without asking
+   me" on the project page to skip that.
+
+Stop ends the agent's turn. A turn's usage (cost or tokens, as the CLI reports
+it) shows at the end of the turn. Only Framehand's own tools are allowed for
+the agent; anything else it asks to do is declined and shown in the chat.
+
+The manual editor (timeline, inspector) comes in M5, so "Open in editor" is
+greyed out.

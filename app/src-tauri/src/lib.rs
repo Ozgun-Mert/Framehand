@@ -1,0 +1,216 @@
+//! The Framehand desktop app (plan M4). `main.rs` only calls [`run`].
+
+pub mod backend;
+
+use backend::{Backend, CheckpointInfo, ProjectEntry, Res, Settings, VideoState};
+use framehand_agents::detect::CliInfo;
+use framehand_agents::Cli;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::{Emitter, Manager, State};
+
+type B<'a> = State<'a, Arc<Backend>>;
+
+fn cli(name: &str) -> Res<Cli> {
+    match name {
+        "claude" => Ok(Cli::Claude),
+        "codex" => Ok(Cli::Codex),
+        o => Err(format!("unknown CLI {o}")),
+    }
+}
+
+#[tauri::command]
+async fn settings(b: B<'_>) -> Res<Settings> {
+    Ok(b.settings())
+}
+
+#[tauri::command]
+async fn set_projects_dir(b: B<'_>, dir: PathBuf) -> Res<Settings> {
+    b.set_projects_dir(dir)
+}
+
+#[tauri::command]
+async fn clis(b: B<'_>) -> Res<Vec<CliInfo>> {
+    Ok(b.clis())
+}
+
+#[tauri::command]
+async fn models(b: B<'_>, cli_name: String) -> Res<Vec<String>> {
+    b.models(cli(&cli_name)?)
+}
+
+#[tauri::command]
+async fn projects(b: B<'_>) -> Res<Vec<ProjectEntry>> {
+    b.projects()
+}
+
+#[tauri::command]
+async fn create_project(b: B<'_>, name: String, aspect: String, fps: u32) -> Res<PathBuf> {
+    b.create_project(&name, &aspect, fps)
+}
+
+#[tauri::command]
+async fn overview(b: B<'_>, project: PathBuf) -> Res<Value> {
+    b.overview(&project)
+}
+
+#[tauri::command]
+async fn create_video(
+    b: B<'_>,
+    project: PathBuf,
+    name: String,
+    aspect: Option<String>,
+) -> Res<String> {
+    b.create_video(&project, &name, aspect.as_deref())
+}
+
+#[tauri::command]
+async fn video_state(b: B<'_>, project: PathBuf, video: String) -> Res<VideoState> {
+    b.video_state(&project, &video)
+}
+
+#[tauri::command]
+async fn preview(b: B<'_>, project: PathBuf, video: String, frame: i64, width: u32) -> Res<String> {
+    b.preview(&project, &video, frame, width)
+}
+
+#[tauri::command]
+async fn chat_history(b: B<'_>, project: PathBuf, video: String) -> Res<Vec<Value>> {
+    b.chat_history(&project, &video)
+}
+
+#[tauri::command]
+async fn checkpoints(b: B<'_>, project: PathBuf, video: String) -> Res<Vec<CheckpointInfo>> {
+    b.checkpoints(&project, &video)
+}
+
+#[tauri::command]
+async fn history(
+    b: B<'_>,
+    project: PathBuf,
+    video: String,
+    action: String,
+    id: Option<String>,
+) -> Res<String> {
+    b.history(&project, &video, &action, id.as_deref())
+}
+
+#[tauri::command]
+async fn set_auto_approve(b: B<'_>, project: PathBuf, on: bool) -> Res<()> {
+    b.set_auto_approve(&project, on)
+}
+
+#[tauri::command]
+async fn proposals(b: B<'_>, project: PathBuf) -> Res<Value> {
+    b.proposals(&project)
+}
+
+#[tauri::command]
+async fn decide_proposal(b: B<'_>, project: PathBuf, id: String, accept: bool) -> Res<String> {
+    b.decide_proposal(&project, &id, accept)
+}
+
+/// Start an agent turn. Returns at once; the turn's events arrive as
+/// `agent-event` and its end as `agent-done`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn chat_send(
+    app: tauri::AppHandle,
+    b: B<'_>,
+    project: PathBuf,
+    video: String,
+    cli_name: String,
+    model: Option<String>,
+    message: String,
+    deep_check: bool,
+) -> Res<()> {
+    let c = cli(&cli_name)?;
+    let b = b.inner().clone();
+    std::thread::spawn(move || {
+        let mut emit = |e: &framehand_agents::AgentEvent| {
+            let _ = app.emit("agent-event", json!({"video": video, "event": e}));
+        };
+        let result = b.send(&project, &video, c, model, &message, deep_check, &mut emit);
+        let _ = app.emit("agent-done", json!({"video": video, "error": result.err()}));
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn chat_stop(b: B<'_>, project: PathBuf, video: String) -> Res<()> {
+    b.stop(&project, &video);
+    Ok(())
+}
+
+/// `framehand-app mcp --project <dir> [--session <name>]`: the app doubles as
+/// Framehand's MCP server, so the agent CLIs it starts need nothing else
+/// installed.
+fn run_mcp(args: &[String]) -> Result<(), String> {
+    let mut project = PathBuf::from(".");
+    let mut session = "mcp".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--project" => {
+                project = args.get(i + 1).ok_or("--project needs a folder")?.into();
+                i += 1;
+            }
+            "--session" => {
+                session = args.get(i + 1).ok_or("--session needs a name")?.clone();
+                i += 1;
+            }
+            o => return Err(format!("unknown argument {o}")),
+        }
+        i += 1;
+    }
+    let server =
+        framehand_mcp::FramehandServer::open(&project, &session).map_err(|e| e.to_string())?;
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(server.serve_stdio())
+        .map_err(|e| e.to_string())
+}
+
+/// Start the app, or the MCP server when the first argument is `mcp`.
+pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("mcp") {
+        if let Err(e) = run_mcp(&args[2..]) {
+            eprintln!("framehand mcp: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    tauri::Builder::default()
+        .setup(|app| {
+            let config = app.path().app_config_dir()?;
+            let exe = std::env::current_exe()?;
+            app.manage(Arc::new(Backend::new(&config, exe)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            settings,
+            set_projects_dir,
+            clis,
+            models,
+            projects,
+            create_project,
+            overview,
+            create_video,
+            video_state,
+            preview,
+            chat_history,
+            checkpoints,
+            history,
+            set_auto_approve,
+            proposals,
+            decide_proposal,
+            chat_send,
+            chat_stop,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Framehand");
+}

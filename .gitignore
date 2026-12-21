@@ -19,3 +19,7 @@ Thumbs.db
 *.mov
 *.mkv
 !/tests/fixtures/**
+
+# Tauri app build output
+/app/src-tauri/target/
+/app/src-tauri/gen/

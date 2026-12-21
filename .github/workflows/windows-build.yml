@@ -35,9 +35,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          # Bumped when build settings change (whisper.cpp CPU flags).
+          key: portable-cpu
           workspaces: |
             .
             spikes
+            app/src-tauri
 
       - name: Build release
         shell: bash
@@ -46,6 +49,19 @@ jobs:
           if [ -f spikes/Cargo.toml ]; then
             cargo build --release --manifest-path spikes/Cargo.toml --workspace
           fi
+
+      # The desktop app (M4): its own exe plus an installer.
+      - uses: actions/setup-node@v4
+        if: hashFiles('app/package.json') != ''
+        with:
+          node-version: 22
+      - name: Build the app
+        if: hashFiles('app/package.json') != ''
+        working-directory: app
+        shell: bash
+        run: |
+          npm ci
+          npx tauri build --bundles nsis
 
       # The FFmpeg sidecar (plan P12) ships next to the programs that use it.
       - name: FFmpeg sidecar
@@ -62,8 +78,9 @@ jobs:
           tag="build-${date}-${short}"
           name="framehand-windows-${date}-${short}"
           mkdir -p "dist/${name}"
-          find target/release spikes/target/release -maxdepth 1 -name '*.exe' \
+          find target/release spikes/target/release app/src-tauri/target/release -maxdepth 1 -name '*.exe' \
             -exec cp {} "dist/${name}/" \; 2>/dev/null || true
+          installer=$(find app/src-tauri/target/release/bundle/nsis -name '*.exe' 2>/dev/null | head -1)
           if command -v ffmpeg > /dev/null; then
             bin="/c/ProgramData/chocolatey/lib/ffmpeg/tools/ffmpeg/bin"
             # The real binaries, not Chocolatey's shims on PATH.
@@ -77,6 +94,10 @@ jobs:
           (cd dist && 7z a -tzip "${name}.zip" "${name}" > /dev/null)
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "zip=dist/${name}.zip" >> "$GITHUB_OUTPUT"
+          if [ -n "$installer" ]; then
+            cp "$installer" "dist/${name}-setup.exe"
+            echo "setup=dist/${name}-setup.exe" >> "$GITHUB_OUTPUT"
+          fi
           cat "dist/${name}/BUILD.txt"
 
       - name: Publish pre-release
@@ -85,8 +106,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.pkg.outputs.tag }}
           ZIP: ${{ steps.pkg.outputs.zip }}
+          SETUP: ${{ steps.pkg.outputs.setup }}
         run: |
-          gh release create "$TAG" "$ZIP" \
+          gh release create "$TAG" "$ZIP" ${SETUP:+"$SETUP"} \
             --repo "${{ github.repository }}" \
             --target "$SHA" \
             --prerelease \
