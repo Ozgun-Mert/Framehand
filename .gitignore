@@ -25,3 +25,4 @@ Thumbs.db
 /app/src-tauri/gen/
 /app/src-tauri/binaries/
 /app/src-tauri/bundle-res/
+/.sidecars/
