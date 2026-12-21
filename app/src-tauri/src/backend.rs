@@ -140,7 +140,12 @@ impl Backend {
         let sc = framehand_media::Sidecar::locate().map_err(err)?;
         Ok(framehand_media::working_hardware(&sc)
             .into_iter()
-            .map(|h| serde_json::to_value(h).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default())
+            .map(|h| {
+                serde_json::to_value(h)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default()
+            })
             .collect())
     }
 

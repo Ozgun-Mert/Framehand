@@ -27,11 +27,21 @@ mkdir -p "$K/voices" "$OUT/licenses/kokoro" "$OUT/licenses/onnxruntime" "$OUT/li
 
 hf() { # hf <path in repo> <dest> <pinned name>
   curl -fsSL --retry 3 -o "$2" "$HF/$1"
-  # Hugging Face names a large file by its SHA-256 (the linked ETag).
-  local etag
+  # Hugging Face names a large (LFS) file by its SHA-256 and a small one by
+  # its git blob SHA-1, in the linked ETag.
+  local etag actual
   etag="$(curl -fsSI "$HF/$1" | tr -d '\r' | awk -F'"' 'tolower($0) ~ /^x-linked-etag:/ {print $2}')"
-  if [ -n "$etag" ] && [ "$etag" != "$(sha256sum "$2" | cut -d' ' -f1)" ]; then
-    echo "error: $1 doesn't match Hugging Face's SHA-256 ($etag)" >&2
+  if [ ${#etag} = 40 ]; then
+    actual="$({ printf 'blob %s\0' "$(wc -c < "$2" | tr -d ' ')"; cat "$2"; } | sha1sum | cut -d' ' -f1)"
+  else
+    actual="$(sha256sum "$2" | cut -d' ' -f1)"
+  fi
+  if [ -z "$etag" ]; then
+    echo "error: Hugging Face gave no checksum for $1" >&2
+    exit 1
+  fi
+  if [ "$etag" != "$actual" ]; then
+    echo "error: $1 doesn't match Hugging Face's checksum ($etag)" >&2
     exit 1
   fi
   verify "$2" "$3"
