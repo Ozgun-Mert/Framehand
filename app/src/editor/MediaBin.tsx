@@ -72,12 +72,18 @@ export default function MediaBin(p: Props) {
             <Thumb project={p.project} m={x} />
             <div>
               <div className="name">{x.name}</div>
-              <div className="muted small">{x.kind} {secsLabel(x.info.duration_secs)} {x.license ? `· ${x.license}` : "· no license"}</div>
+              <div className="muted small">{x.kind} {secsLabel(x.info.duration_secs)} {x.license ? `· ${x.license}` : "· no license"}{x.proxy ? " · proxy" : ""}</div>
             </div>
           </li>
         ))}
         {p.media.length === 0 && <li className="muted small">No media yet. Import video, audio, pictures or SVG.</li>}
       </ul>
+      {m && m.kind === "video" && !m.proxy && (m.info.height ?? 0) > 720 && (
+        <button title="A small copy for smooth playback; exports still use the original"
+          onClick={async () => { try { setBusy("Making a proxy in the background…"); await api.tool(p.project, "media_proxy", { media: m.id }); } catch (e) { setError(errText(e)); } }}>
+          Make proxy for smooth playback
+        </button>
+      )}
       {m && <Source {...p} m={m} />}
     </div>
   );

@@ -204,6 +204,7 @@ fn effects_look_the_same_in_export() {
         preset: Preset::Lossless,
         range: None,
         short_side: None,
+        hardware: Default::default(),
     };
     export(
         &mut s.comp,

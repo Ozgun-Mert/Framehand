@@ -247,6 +247,36 @@ pub fn all() -> Vec<ToolSpec> {
             read_only: true,
         },
         ToolSpec {
+            name: "export_otio",
+            description: "Write the video as OpenTimelineIO (.otio) for DaVinci Resolve, Premiere or other editors. Media clips keep their files; titles and graphics become placeholders.",
+            schema: obj(json!({"video": video()}), &["video"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "media_proxy",
+            description: "Make a low-resolution copy of a video for smooth playback in the editor (exports still use the original). Runs as a job unless wait is true.",
+            schema: obj(json!({"media": {"type": "string"}, "height": {"type": "integer", "description": "Pixels tall (default 540)."}, "wait": {"type": "boolean"}}), &["media"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "template_list",
+            description: "List templates: built-in title card, lower third and vertical hook, plus ones saved in this project.",
+            schema: obj(json!({}), &[]),
+            read_only: true,
+        },
+        ToolSpec {
+            name: "template_save",
+            description: "Save a video's graphics and titles (its video tracks) as a template for other videos.",
+            schema: obj(json!({"video": video(), "name": {"type": "string"}, "description": {"type": "string"}}), &["video", "name"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "template_apply",
+            description: "Copy a template's tracks onto a video at `at` (new tracks on top). Then change its texts with prop_set.",
+            schema: obj(json!({"video": video(), "template": {"type": "string"}, "at": time("Where (default 0).")}), &["video", "template"]),
+            read_only: false,
+        },
+        ToolSpec {
             name: "keyframe_set",
             description: "Add or replace a keyframe on a property (t is relative to the item start). Easing: linear, hold, ease_in, ease_out, ease_in_out.",
             schema: obj(json!({"video": video(), "id": {"type": "string"}, "path": {"type": "string"}, "t": time("Time from the item start."), "value": {}, "easing": {"type": "string"}, "expect_rev": expect_rev()}), &["video", "id", "path", "t", "value"]),
@@ -434,6 +464,7 @@ pub fn all() -> Vec<ToolSpec> {
             schema: obj(json!({
                 "video": video(),
                 "preset": {"type": "string", "enum": ["youtube_1080p", "youtube_4k", "shorts", "web_720p", "h265", "prores", "h264", "lossless"], "description": "Default h264 at the video's own size."},
+                "hardware": {"type": "string", "enum": ["auto", "cpu", "nvenc", "amf", "qsv"], "description": "H.264/H.265 encoder: a graphics card's (NVIDIA, AMD, Intel) or the CPU. Default auto: the first card encoder that works here, else the CPU."},
                 "wait": {"type": "boolean"}
             }), &["video"]),
             read_only: false,

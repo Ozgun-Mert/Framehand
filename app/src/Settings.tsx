@@ -6,11 +6,14 @@ export default function SettingsView() {
   const [dir, setDir] = useState("");
   const [clis, setClis] = useState<CliInfo[] | null>(null);
   const [msg, setMsg] = useState("");
+  const [found, setFound] = useState<string[] | null>(null);
 
   useEffect(() => {
     api.settings().then((x) => { setS(x); setDir(x.projects_dir); });
     api.clis().then(setClis);
+    api.hardwareFound().then(setFound).catch(() => setFound([]));
   }, []);
+  const NAMES: Record<string, string> = { nvenc: "NVIDIA NVENC", amf: "AMD AMF", qsv: "Intel Quick Sync" };
 
   const save = async () => {
     try { setS(await api.setProjectsDir(dir)); setMsg("Saved."); } catch (e) { setMsg(errText(e)); }
@@ -40,6 +43,27 @@ export default function SettingsView() {
         <button className="primary" disabled={!s || dir === s.projects_dir} onClick={save}>Save</button>
       </section>
       {msg && <p className="muted">{msg}</p>}
+      <h2>Exports and playback</h2>
+      <section className="card">
+        <label className="field">
+          <span>Encoder</span>
+          <select value={s?.hardware ?? "auto"} onChange={async (e) => setS(await api.setHardware(e.target.value))}>
+            <option value="auto">Automatic{found && found.length ? ` (uses ${NAMES[found[0]]})` : found ? " (uses the CPU)" : ""}</option>
+            <option value="cpu">CPU (x264 / x265)</option>
+            <option value="nvenc">NVIDIA NVENC</option>
+            <option value="amf">AMD AMF</option>
+            <option value="qsv">Intel Quick Sync</option>
+          </select>
+        </label>
+        <p className="muted small">
+          {found === null ? "Testing this PC's graphics card…" : found.length ? `Works here: ${found.map((f) => NAMES[f]).join(", ")}.` : "No graphics card encoder works here, so exports use the CPU."}
+          {" "}A choice that doesn't work on a PC falls back to the CPU.
+        </p>
+        <label className="check">
+          <input type="checkbox" checked={s?.playback_proxies ?? true} onChange={async (e) => setS(await api.setPlaybackProxies(e.target.checked))} />
+          Play videos from their proxies in the editor (exports always use the originals)
+        </label>
+      </section>
       <h2>Speech and voices</h2>
       <section className="card">
         <p className="muted">Captions use whisper. Its model downloads the first time you caption a video.

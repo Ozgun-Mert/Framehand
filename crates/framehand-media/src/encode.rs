@@ -30,6 +30,95 @@ impl Preset {
     }
 }
 
+/// Who encodes H.264 and H.265: the CPU (x264/x265) or a graphics card's
+/// encoder. `Auto` picks the first card encoder that passes a tiny test
+/// encode on this PC, else the CPU, so one build works on NVIDIA, AMD and
+/// Intel machines alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hardware {
+    #[default]
+    Auto,
+    Cpu,
+    /// NVIDIA NVENC.
+    Nvenc,
+    /// AMD AMF.
+    Amf,
+    /// Intel Quick Sync.
+    Qsv,
+}
+
+impl Hardware {
+    pub const CARDS: [Hardware; 3] = [Hardware::Nvenc, Hardware::Amf, Hardware::Qsv];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Hardware::Auto => "automatic",
+            Hardware::Cpu => "CPU",
+            Hardware::Nvenc => "NVIDIA NVENC",
+            Hardware::Amf => "AMD AMF",
+            Hardware::Qsv => "Intel Quick Sync",
+        }
+    }
+
+    /// FFmpeg encoder names for H.264 and H.265.
+    pub fn encoders(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Hardware::Nvenc => Some(("h264_nvenc", "hevc_nvenc")),
+            Hardware::Amf => Some(("h264_amf", "hevc_amf")),
+            Hardware::Qsv => Some(("h264_qsv", "hevc_qsv")),
+            Hardware::Auto | Hardware::Cpu => None,
+        }
+    }
+}
+
+/// Card encoders that work on this PC, by a tiny test encode each (cached
+/// for the life of the process).
+pub fn working_hardware(sc: &Sidecar) -> Vec<Hardware> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<PathBuf, Vec<Hardware>>>> =
+        OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().expect("cache").get(&sc.ffmpeg) {
+        return v.clone();
+    }
+    let found: Vec<Hardware> = Hardware::CARDS
+        .into_iter()
+        .filter(|hw| {
+            let (enc, _) = hw.encoders().expect("card");
+            sc.has_encoder(enc)
+                && sc
+                    .ffmpeg()
+                    .args([
+                        "-v", "error", "-f", "lavfi", "-i", "color=black:s=256x256:r=25:d=0.2",
+                        "-frames:v", "3", "-pix_fmt", "nv12", "-c:v", enc, "-f", "null", "-",
+                    ])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+        })
+        .collect();
+    cache
+        .lock()
+        .expect("cache")
+        .insert(sc.ffmpeg.clone(), found.clone());
+    found
+}
+
+/// The encoder to use for a wish: `Auto` becomes the first working card or
+/// the CPU; a named card that doesn't work here falls back to the CPU.
+pub fn resolve_hardware(sc: &Sidecar, want: Hardware) -> Hardware {
+    let found = working_hardware(sc);
+    match want {
+        Hardware::Cpu => Hardware::Cpu,
+        Hardware::Auto => found.first().copied().unwrap_or(Hardware::Cpu),
+        card if found.contains(&card) => card,
+        _ => Hardware::Cpu,
+    }
+}
+
 /// Encodes RGBA frames fed one at a time, optionally muxing an audio file.
 pub struct Encoder {
     child: Option<Child>,
@@ -48,6 +137,20 @@ impl Encoder {
         fps: Rational,
         preset: Preset,
         audio: Option<&Path>,
+    ) -> MediaResult<Self> {
+        Self::start_with(sc, out, size, fps, preset, audio, Hardware::Cpu)
+    }
+
+    /// Like `start`, with H.264/H.265 on `hw` (already resolved; `Auto` is
+    /// treated as the CPU here).
+    pub fn start_with(
+        sc: &Sidecar,
+        out: &Path,
+        size: (u32, u32),
+        fps: Rational,
+        preset: Preset,
+        audio: Option<&Path>,
+        hw: Hardware,
     ) -> MediaResult<Self> {
         if (size.0 % 2 == 1 || size.1 % 2 == 1) && preset != Preset::Lossless {
             return Err(MediaError::Invalid(
@@ -70,7 +173,23 @@ impl Encoder {
                 .arg(a)
                 .args(["-map", "0:v:0", "-map", "1:a:0"]);
         }
+        let card = hw.encoders();
         let codec = match preset {
+            Preset::H264 | Preset::H265 if card.is_some() => {
+                let (h264, hevc) = card.expect("card");
+                let (enc, q) = if preset == Preset::H264 { (h264, "19") } else { (hevc, "23") };
+                cmd.args(["-c:v", enc, "-pix_fmt", "nv12"]);
+                match hw {
+                    Hardware::Nvenc => cmd.args(["-preset", "p5", "-rc", "vbr", "-cq", q, "-b:v", "0"]),
+                    Hardware::Amf => cmd.args(["-quality", "quality", "-rc", "cqp", "-qp_i", q, "-qp_p", q]),
+                    _ => cmd.args(["-global_quality", q]),
+                };
+                if preset == Preset::H265 {
+                    cmd.args(["-tag:v", "hvc1"]);
+                }
+                cmd.args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
+                enc
+            }
             Preset::H264 if sc.has_encoder("libx264") => {
                 cmd.args([
                     "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",

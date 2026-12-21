@@ -29,6 +29,11 @@ export default function Editor({ project, video, go }: { project: string; video:
   const [tab, setTab] = useState<Tab>("media");
   const [chat, setChat] = useState(false);
   const [note, setNote] = useState("");
+  const [templates, setTemplates] = useState<{ id: string; desc: string }[]>([]);
+  const [saveAs, setSaveAs] = useState<string | null>(null);
+  const loadTemplates = useCallback(() => api.tool(project, "template_list", {}).then((t) =>
+    setTemplates(t.split("\n").slice(1).map((l) => { const i = l.indexOf(": "); return { id: l.slice(0, i), desc: l.slice(i + 2) }; }))).catch(() => {}), [project]);
+  useEffect(() => { loadTemplates(); }, [loadTemplates]);
   const [error, setError] = useState("");
   const setPlayhead = useCallback((f: number) => setPlayheadRaw(Math.max(0, Math.round(f))), []);
 
@@ -122,6 +127,17 @@ export default function Editor({ project, video, go }: { project: string; video:
         <button onClick={() => tool("text_add", { text: "Title", at: playhead, duration: Math.round(fps * 3) })}>Add title</button>
         <button onClick={() => tool("shape_add", { kind: "rect", width: 400, height: 120, radius: 12, fill: "#e8743bcc", at: playhead, duration: Math.round(fps * 3) })}>Add box</button>
         <button title="Speech to text with whisper. The model downloads the first time." onClick={() => { setNote("Making captions…"); tool("captions_generate", {}); }}>Captions</button>
+        <select value="" title="Put a template at the playhead" onChange={(e) => e.target.value && tool("template_apply", { template: e.target.value, at: playhead })}>
+          <option value="">Templates…</option>
+          {templates.map((t) => <option key={t.id} value={t.id}>{t.desc}</option>)}
+        </select>
+        {saveAs === null
+          ? <button onClick={() => setSaveAs("")} title="Save this video's titles and graphics as a template">Save as template</button>
+          : <input autoFocus placeholder="Template name, Enter to save" value={saveAs} onChange={(e) => setSaveAs(e.target.value)}
+              onKeyDown={async (e) => {
+                if (e.key === "Escape") setSaveAs(null);
+                if (e.key === "Enter" && saveAs.trim()) { await tool("template_save", { name: saveAs.trim() }); setSaveAs(null); loadTemplates(); }
+              }} />}
         <button className={chat ? "on" : ""} onClick={() => setChat(!chat)}>Agent</button>
       </div>
       <div className="ed-main">

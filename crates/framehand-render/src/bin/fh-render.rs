@@ -281,6 +281,7 @@ fn export_cmd(args: &[String]) -> Res<()> {
             preset,
             range: None,
             short_side: None,
+            hardware: Default::default(),
         },
         &mut |d, t| {
             if d % 60 == 0 || d == t {

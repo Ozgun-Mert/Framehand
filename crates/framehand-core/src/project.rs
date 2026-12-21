@@ -61,7 +61,13 @@ pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> StoreResult<()
         io(dir, std::fs::create_dir_all(dir))?;
     }
     let tmp = path.with_extension("tmp");
-    io(&tmp, std::fs::write(&tmp, &bytes))?;
+    {
+        // Flush to disk before the rename, so a power cut can't leave an
+        // empty file under the real name.
+        let mut f = io(&tmp, std::fs::File::create(&tmp))?;
+        io(&tmp, f.write_all(&bytes))?;
+        io(&tmp, f.sync_all())?;
+    }
     io(path, std::fs::rename(&tmp, path))
 }
 
@@ -284,15 +290,43 @@ impl Project {
     }
 
     pub fn load_timeline(&self, id: &str) -> StoreResult<Timeline> {
-        let p = self.video_dir(id).join("timeline.json");
+        let dir = self.video_dir(id);
+        let p = dir.join("timeline.json");
         if !p.is_file() {
             return Err(StoreError::NotFound(format!("video {id}")));
         }
-        read_json(&p)
+        match read_json(&p) {
+            Ok(tl) => Ok(tl),
+            // Crash safety (M6): a damaged timeline falls back to the copy
+            // kept before the last save, then to the newest checkpoint. The
+            // damaged file is kept beside it for inspection.
+            Err(e) => {
+                let recovered = read_json::<Timeline>(&dir.join("timeline.bak.json")).or_else(|_| {
+                    let cps = self.checkpoints(id)?;
+                    let last = cps.last().ok_or_else(|| StoreError::NotFound("checkpoint".into()))?;
+                    self.load_checkpoint(id, &last.id)
+                });
+                match recovered {
+                    Ok(tl) => {
+                        let _ = std::fs::rename(&p, dir.join(format!("timeline.damaged-{}.json", now_secs())));
+                        self.save_timeline(&tl)?;
+                        Ok(tl)
+                    }
+                    Err(_) => Err(e),
+                }
+            }
+        }
     }
 
     pub fn save_timeline(&self, tl: &Timeline) -> StoreResult<()> {
-        write_json_atomic(&self.video_dir(&tl.id).join("timeline.json"), tl)
+        let dir = self.video_dir(&tl.id);
+        let p = dir.join("timeline.json");
+        // Keep the previous version: if the new write is ever damaged, the
+        // video opens at the edit before it.
+        if p.is_file() {
+            let _ = std::fs::copy(&p, dir.join("timeline.bak.json"));
+        }
+        write_json_atomic(&p, tl)
     }
 
     /// The saved undo/redo history of a video (`history.json`), if any.

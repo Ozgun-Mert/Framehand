@@ -4,6 +4,7 @@
 
 mod m3;
 mod m5;
+mod m6;
 pub mod specs;
 pub mod timearg;
 mod validate;
@@ -81,6 +82,7 @@ pub struct Workspace {
     jobs: JobQueue,
     /// Media kept open for the editor's playback (m5.rs).
     player: Option<m5::Player>,
+    use_proxies: bool,
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a Value> {
@@ -167,6 +169,7 @@ impl Workspace {
             editors: HashMap::new(),
             jobs: JobQueue::new(1),
             player: None,
+            use_proxies: true,
         })
     }
 
@@ -553,7 +556,12 @@ impl Workspace {
             "adjustment_add" => self.adjustment_add(args),
             "lut_import" => self.lut_import(args),
             "track_set" => self.track_set(args),
-            "export_presets" => Ok(self.export_presets()),
+            "export_presets" => self.export_presets(),
+            "export_otio" => self.export_otio(args),
+            "media_proxy" => self.media_proxy(args),
+            "template_list" => Ok(self.template_list()),
+            "template_save" => self.template_save(args),
+            "template_apply" => self.template_apply(args),
             "memory_get" => self.memory_get(args),
             "memory_propose_update" => self.memory_propose_update(args),
             "memory_pin" => self.memory_pin(args),
@@ -1329,6 +1337,12 @@ impl Workspace {
         };
         let preset = named.preset;
         let short_side = named.short_side;
+        let hardware: framehand_media::Hardware = match arg(args, "hardware") {
+            Some(v) => serde_json::from_value(v.clone()).map_err(|_| {
+                ToolError::BadArgs("hardware: auto, cpu, nvenc, amf or qsv".into())
+            })?,
+            None => Default::default(),
+        };
         let tl = self.timeline(&video)?;
         if tl.duration() == 0 {
             return bad("the video is empty");
@@ -1348,13 +1362,13 @@ impl Workspace {
             let mut src = MediaSource::for_project(&project, sc.clone(), Mode::Export)
                 .map_err(|e| e.to_string())?
                 .with_memory(&memory);
-            let opts = framehand_render::ExportOptions { preset, range: None, short_side };
+            let opts = framehand_render::ExportOptions { preset, range: None, short_side, hardware };
             let r = framehand_render::export(&mut comp, &tl, &mut src, &sc, &out2, &opts, &mut |d, t| {
                 p.set(d as f32 / t.max(1) as f32, format!("frame {d}/{t}"));
                 !p.cancelled()
             })
             .map_err(|e| e.to_string())?;
-            Ok(json!({"path": r.path, "frames": r.frames, "seconds": r.seconds, "codec": r.codec}))
+            Ok(json!({"path": r.path, "frames": r.frames, "seconds": r.seconds, "codec": r.codec, "render_fps": r.render_fps}))
         });
         if b(args, "wait") {
             return match self.jobs.wait(&id) {

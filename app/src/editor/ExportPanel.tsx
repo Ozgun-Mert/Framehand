@@ -23,9 +23,21 @@ export default function ExportPanel({ project, video, tl }: { project: string; v
   }, [project]);
 
   const chosen = presets.find((p) => p.id === pick);
+  const [otio, setOtio] = useState("");
   const start = async () => {
     setError("");
-    try { await api.tool(project, "render_export", { video, preset: pick }); api.jobs(project).then(setJobs); } catch (e) { setError(errText(e)); }
+    try {
+      const s = await api.settings();
+      await api.tool(project, "render_export", { video, preset: pick, hardware: s.hardware });
+      api.jobs(project).then(setJobs);
+    } catch (e) { setError(errText(e)); }
+  };
+  const exportOtio = async () => {
+    setError("");
+    try {
+      const t = await api.tool(project, "export_otio", { video });
+      setOtio(t.split(/\s+/).find((w) => w.endsWith(".otio")) ?? "");
+    } catch (e) { setError(errText(e)); }
   };
   const mine = jobs.filter((j) => j.label.includes(video)).reverse();
   return (
@@ -42,7 +54,16 @@ export default function ExportPanel({ project, video, tl }: { project: string; v
       {chosen?.shape && chosen.shape !== shape && (
         <p className="error small">This preset is for {chosen.shape} video, and this one is {shape}. It will keep its own shape; reframe it first for a {chosen.shape} file.</p>
       )}
-      <button className="primary" disabled={tl.tracks.every((t) => t.items.length === 0)} onClick={start}>Export</button>
+      <div className="row">
+        <button className="primary" disabled={tl.tracks.every((t) => t.items.length === 0)} onClick={start}>Export</button>
+        <button onClick={exportOtio} title="An .otio timeline for DaVinci Resolve, Premiere and other editors">Export OTIO</button>
+      </div>
+      {otio && (
+        <div className="row small">
+          <span className="mono">{otio}</span>
+          <button onClick={() => revealItemInDir(otio)}>Show in folder</button>
+        </div>
+      )}
       {error && <p className="error small">{error}</p>}
       <ul className="jobs">
         {mine.map((j) => (

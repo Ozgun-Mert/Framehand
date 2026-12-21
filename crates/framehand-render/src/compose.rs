@@ -251,7 +251,8 @@ impl Compositor {
             Item::Clip(c) => {
                 let rec = src
                     .record(&c.media)
-                    .ok_or_else(|| RenderError::Missing(format!("media {}", c.media)))?;
+                    .ok_or_else(|| RenderError::Missing(format!("media {}", c.media)))?
+                    .clone();
                 match rec.kind {
                     MediaKind::Video | MediaKind::Image => {
                         let index = if rec.kind == MediaKind::Video {
@@ -303,7 +304,13 @@ impl Compositor {
                             }
                         };
                         let (iw, ih) = (brush.image.width as f64, brush.image.height as f64);
-                        let (bw, bh) = fit_box(c.fit, (fw, fh), (iw, ih));
+                        // Size the box from the original picture, so a
+                        // smaller proxy lands in exactly the same place.
+                        let native = match (rec.info.width, rec.info.height) {
+                            (Some(w), Some(h)) => (w as f64, h as f64),
+                            _ => (iw, ih),
+                        };
+                        let (bw, bh) = fit_box(c.fit, (fw, fh), native);
                         scene.draw_image(
                             &brush,
                             place(bw, bh) * Affine::scale_non_uniform(bw / iw, bh / ih),

@@ -1,7 +1,7 @@
 use framehand_core::history::{Editor, Transaction};
 use framehand_core::media::{MediaInfo, MediaKind};
 use framehand_core::project::{ImportMode, Project};
-use framehand_core::{Command, Format, TrackKind};
+use framehand_core::{Command, Format, Rational, TrackKind};
 
 #[test]
 fn create_open_and_save() {
@@ -98,4 +98,28 @@ fn import_and_search_media() {
     std::fs::remove_file(p.root().join("cache/index.sqlite")).unwrap();
     p.rebuild_index().unwrap();
     assert_eq!(p.search_media("ocean").unwrap().len(), 1);
+}
+
+#[test]
+fn a_damaged_timeline_opens_at_the_edit_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::create(dir.path(), "Crash", Format::new(320, 180, Rational::fps(25))).unwrap();
+    let mut tl = p.create_video("V", None).unwrap();
+    let id = tl.id.clone();
+    tl.name = "first".into();
+    p.save_timeline(&tl).unwrap();
+    tl.name = "second".into();
+    p.save_timeline(&tl).unwrap();
+    let file = p.root().join("videos").join(&id).join("timeline.json");
+    // A half-written file, as after a power cut.
+    std::fs::write(&file, b"{\"id\": \"vid").unwrap();
+    let back = p.load_timeline(&id).unwrap();
+    assert_eq!(back.name, "first");
+    // The damaged file is kept, and the recovered one is saved again.
+    let kept = std::fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("timeline.damaged-"));
+    assert!(kept);
+    assert_eq!(p.load_timeline(&id).unwrap().name, "first");
 }
