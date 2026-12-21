@@ -1338,9 +1338,8 @@ impl Workspace {
         let preset = named.preset;
         let short_side = named.short_side;
         let hardware: framehand_media::Hardware = match arg(args, "hardware") {
-            Some(v) => serde_json::from_value(v.clone()).map_err(|_| {
-                ToolError::BadArgs("hardware: auto, cpu, nvenc, amf or qsv".into())
-            })?,
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|_| ToolError::BadArgs("hardware: auto, cpu, nvenc, amf or qsv".into()))?,
             None => Default::default(),
         };
         let tl = self.timeline(&video)?;

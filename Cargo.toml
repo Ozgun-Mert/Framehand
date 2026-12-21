@@ -9,6 +9,7 @@ members = [
     "crates/framehand-mcp",
     "crates/framehand-cli",
     "crates/framehand-agents",
+    "crates/framehand-kokoro",
 ]
 exclude = ["spikes"]
 

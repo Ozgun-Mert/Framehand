@@ -301,14 +301,20 @@ impl Project {
             // kept before the last save, then to the newest checkpoint. The
             // damaged file is kept beside it for inspection.
             Err(e) => {
-                let recovered = read_json::<Timeline>(&dir.join("timeline.bak.json")).or_else(|_| {
-                    let cps = self.checkpoints(id)?;
-                    let last = cps.last().ok_or_else(|| StoreError::NotFound("checkpoint".into()))?;
-                    self.load_checkpoint(id, &last.id)
-                });
+                let recovered =
+                    read_json::<Timeline>(&dir.join("timeline.bak.json")).or_else(|_| {
+                        let cps = self.checkpoints(id)?;
+                        let last = cps
+                            .last()
+                            .ok_or_else(|| StoreError::NotFound("checkpoint".into()))?;
+                        self.load_checkpoint(id, &last.id)
+                    });
                 match recovered {
                     Ok(tl) => {
-                        let _ = std::fs::rename(&p, dir.join(format!("timeline.damaged-{}.json", now_secs())));
+                        let _ = std::fs::rename(
+                            &p,
+                            dir.join(format!("timeline.damaged-{}.json", now_secs())),
+                        );
                         self.save_timeline(&tl)?;
                         Ok(tl)
                     }

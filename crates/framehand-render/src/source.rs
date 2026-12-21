@@ -126,11 +126,14 @@ impl MediaSource {
     /// Decode videos from their proxies where a project has made them.
     pub fn with_proxies(mut self, project: &Project) -> Self {
         for (id, rec) in &self.records {
-            let (Some(rel), Some(w), Some(h)) = (&rec.proxy, rec.info.width, rec.info.height) else {
+            let (Some(rel), Some(w), Some(h)) = (&rec.proxy, rec.info.width, rec.info.height)
+            else {
                 continue;
             };
             let path = project.root().join(rel);
-            let Some(ph) = proxy_height(rel) else { continue };
+            let Some(ph) = proxy_height(rel) else {
+                continue;
+            };
             if !path.is_file() || ph >= h {
                 continue;
             }

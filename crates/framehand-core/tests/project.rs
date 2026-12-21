@@ -103,7 +103,12 @@ fn import_and_search_media() {
 #[test]
 fn a_damaged_timeline_opens_at_the_edit_before() {
     let dir = tempfile::tempdir().unwrap();
-    let mut p = Project::create(dir.path(), "Crash", Format::new(320, 180, Rational::fps(25))).unwrap();
+    let mut p = Project::create(
+        dir.path(),
+        "Crash",
+        Format::new(320, 180, Rational::fps(25)),
+    )
+    .unwrap();
     let mut tl = p.create_video("V", None).unwrap();
     let id = tl.id.clone();
     tl.name = "first".into();
@@ -119,7 +124,11 @@ fn a_damaged_timeline_opens_at_the_edit_before() {
     let kept = std::fs::read_dir(file.parent().unwrap())
         .unwrap()
         .flatten()
-        .any(|e| e.file_name().to_string_lossy().starts_with("timeline.damaged-"));
+        .any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("timeline.damaged-")
+        });
     assert!(kept);
     assert_eq!(p.load_timeline(&id).unwrap().name, "first");
 }

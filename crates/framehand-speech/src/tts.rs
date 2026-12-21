@@ -1,7 +1,8 @@
 //! Text-to-speech engines, each a separate program (plan section 9, 11.7).
 //!
-//! Kokoro runs as the `kokoro-tts` program (found through `FRAMEHAND_KOKORO`,
-//! next to Framehand, or on `PATH`). Its command line can be changed with
+//! Kokoro runs as Framehand's own `framehand-kokoro` program (shipped next to
+//! Framehand with its model), or else a `kokoro-tts` program (found through
+//! `FRAMEHAND_KOKORO`, next to Framehand, or on `PATH`). Its command line can be changed with
 //! `FRAMEHAND_KOKORO_ARGS`, a template where `{text_file}`, `{out}`,
 //! `{voice}` and `{speed}` are filled in, one argument per space. It runs in
 //! `FRAMEHAND_KOKORO_DIR` (where its model files are), or else in its own folder.
@@ -33,11 +34,13 @@ pub struct Engine {
 
 /// The Kokoro engine, if its program can be found.
 pub fn kokoro() -> SpeechResult<Engine> {
-    let program = framehand_media::find_program("kokoro-tts", "FRAMEHAND_KOKORO").ok_or_else(|| {
-        SpeechError::Tts(
-            "the Kokoro voice program (kokoro-tts) was not found: put it next to Framehand, on PATH, or set FRAMEHAND_KOKORO to its path".into(),
-        )
-    })?;
+    let program = framehand_media::find_program("framehand-kokoro", "FRAMEHAND_KOKORO")
+        .or_else(|| framehand_media::find_program("kokoro-tts", "FRAMEHAND_KOKORO"))
+        .ok_or_else(|| {
+            SpeechError::Tts(
+                "the Kokoro voice program (framehand-kokoro) was not found next to Framehand; reinstall Framehand, or set FRAMEHAND_KOKORO to a Kokoro program".into(),
+            )
+        })?;
     let args = std::env::var("FRAMEHAND_KOKORO_ARGS").unwrap_or_else(|_| KOKORO_ARGS.into());
     let dir = std::env::var_os("FRAMEHAND_KOKORO_DIR")
         .map(PathBuf::from)

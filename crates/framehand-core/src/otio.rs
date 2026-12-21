@@ -82,7 +82,9 @@ pub fn to_otio(tl: &Timeline, media: &dyn Fn(&str) -> Option<(MediaRecord, PathB
                             "available_range": rec.info.duration_secs.map(|d| range(0.0, (d * sr).round(), sr)),
                             "metadata": {"framehand": {"media": rec.id, "license": rec.license}},
                         }),
-                        None => json!({"OTIO_SCHEMA": "MissingReference.1", "name": c.media, "metadata": {}}),
+                        None => {
+                            json!({"OTIO_SCHEMA": "MissingReference.1", "name": c.media, "metadata": {}})
+                        }
                     };
                     json!({
                         "OTIO_SCHEMA": "Clip.2",
@@ -171,11 +173,25 @@ mod tests {
         }))
         .unwrap();
         let rec = MediaRecord {
-            id: "m1".into(), name: "My Clip.mp4".into(), kind: MediaKind::Video, path: "x".into(), linked: false,
-            info: MediaInfo { duration_secs: Some(10.0), ..Default::default() }, license: Some("own".into()),
-            tags: vec![], description: None, generated: None, proxy: None, imported_at: 0,
+            id: "m1".into(),
+            name: "My Clip.mp4".into(),
+            kind: MediaKind::Video,
+            path: "x".into(),
+            linked: false,
+            info: MediaInfo {
+                duration_secs: Some(10.0),
+                ..Default::default()
+            },
+            license: Some("own".into()),
+            tags: vec![],
+            description: None,
+            generated: None,
+            proxy: None,
+            imported_at: 0,
         };
-        let o = to_otio(&tl, &|id| (id == "m1").then(|| (rec.clone(), PathBuf::from("/home/me/My Clip.mp4"))));
+        let o = to_otio(&tl, &|id| {
+            (id == "m1").then(|| (rec.clone(), PathBuf::from("/home/me/My Clip.mp4")))
+        });
         assert_eq!(o["OTIO_SCHEMA"], "Timeline.1");
         let v1 = &o["tracks"]["children"][0];
         assert_eq!(v1["kind"], "Video");
@@ -184,16 +200,28 @@ mod tests {
         // 50 timeline frames at 25 fps are 100 source frames at 50 fps.
         assert_eq!(c1["source_range"]["duration"]["value"], 100.0);
         assert_eq!(c1["source_range"]["start_time"]["value"], 60.0);
-        assert_eq!(c1["media_references"]["DEFAULT_MEDIA"]["target_url"], "file:///home/me/My%20Clip.mp4");
+        assert_eq!(
+            c1["media_references"]["DEFAULT_MEDIA"]["target_url"],
+            "file:///home/me/My%20Clip.mp4"
+        );
         assert_eq!(v1["children"][1]["transition_type"], "SMPTE_Dissolve");
-        assert_eq!(v1["children"][2]["media_references"]["DEFAULT_MEDIA"]["OTIO_SCHEMA"], "MissingReference.1");
+        assert_eq!(
+            v1["children"][2]["media_references"]["DEFAULT_MEDIA"]["OTIO_SCHEMA"],
+            "MissingReference.1"
+        );
         let v2 = &o["tracks"]["children"][1];
         assert_eq!(v2["enabled"], false);
         assert_eq!(v2["children"][0]["OTIO_SCHEMA"], "Gap.1");
         let text = &v2["children"][1];
-        assert_eq!(text["media_references"]["DEFAULT_MEDIA"]["generator_kind"], "framehand_text");
+        assert_eq!(
+            text["media_references"]["DEFAULT_MEDIA"]["generator_kind"],
+            "framehand_text"
+        );
         assert_eq!(text["metadata"]["framehand"]["text"], "Hello");
         assert_eq!(o["tracks"]["markers"][0]["name"], "beat");
-        assert_eq!(file_url(Path::new("C:\\Users\\Me\\a b.mov")), "file:///C:/Users/Me/a%20b.mov");
+        assert_eq!(
+            file_url(Path::new("C:\\Users\\Me\\a b.mov")),
+            "file:///C:/Users/Me/a%20b.mov"
+        );
     }
 }

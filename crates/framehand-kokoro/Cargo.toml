@@ -1,0 +1,21 @@
+[package]
+name = "framehand-kokoro"
+description = "Framehand's Kokoro voice program: text in, a WAV file out (runs as a separate program)"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/Ozgun-Mert/Framehand"
+publish = false
+
+[[bin]]
+name = "framehand-kokoro"
+path = "src/main.rs"
+
+[dependencies]
+# ONNX Runtime, loaded at run time from onnxruntime.dll / libonnxruntime.so
+# shipped next to this program (MIT OR Apache-2.0; ONNX Runtime is MIT).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "api-17"] }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

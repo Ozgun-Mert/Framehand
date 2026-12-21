@@ -226,7 +226,10 @@ impl Workspace {
         let cards = framehand_media::working_hardware(&sc);
         t.push_str(&format!(
             "\nH.264/H.265 encoders on this PC: {}CPU",
-            cards.iter().map(|c| format!("{}, ", c.label())).collect::<String>()
+            cards
+                .iter()
+                .map(|c| format!("{}, ", c.label()))
+                .collect::<String>()
         ));
         Ok(Output::text(t))
     }

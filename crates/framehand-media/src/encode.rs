@@ -90,8 +90,21 @@ pub fn working_hardware(sc: &Sidecar) -> Vec<Hardware> {
                 && sc
                     .ffmpeg()
                     .args([
-                        "-v", "error", "-f", "lavfi", "-i", "color=black:s=256x256:r=25:d=0.2",
-                        "-frames:v", "3", "-pix_fmt", "nv12", "-c:v", enc, "-f", "null", "-",
+                        "-v",
+                        "error",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "color=black:s=256x256:r=25:d=0.2",
+                        "-frames:v",
+                        "3",
+                        "-pix_fmt",
+                        "nv12",
+                        "-c:v",
+                        enc,
+                        "-f",
+                        "null",
+                        "-",
                     ])
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
@@ -177,17 +190,32 @@ impl Encoder {
         let codec = match preset {
             Preset::H264 | Preset::H265 if card.is_some() => {
                 let (h264, hevc) = card.expect("card");
-                let (enc, q) = if preset == Preset::H264 { (h264, "19") } else { (hevc, "23") };
+                let (enc, q) = if preset == Preset::H264 {
+                    (h264, "19")
+                } else {
+                    (hevc, "23")
+                };
                 cmd.args(["-c:v", enc, "-pix_fmt", "nv12"]);
                 match hw {
-                    Hardware::Nvenc => cmd.args(["-preset", "p5", "-rc", "vbr", "-cq", q, "-b:v", "0"]),
-                    Hardware::Amf => cmd.args(["-quality", "quality", "-rc", "cqp", "-qp_i", q, "-qp_p", q]),
+                    Hardware::Nvenc => {
+                        cmd.args(["-preset", "p5", "-rc", "vbr", "-cq", q, "-b:v", "0"])
+                    }
+                    Hardware::Amf => {
+                        cmd.args(["-quality", "quality", "-rc", "cqp", "-qp_i", q, "-qp_p", q])
+                    }
                     _ => cmd.args(["-global_quality", q]),
                 };
                 if preset == Preset::H265 {
                     cmd.args(["-tag:v", "hvc1"]);
                 }
-                cmd.args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
+                cmd.args([
+                    "-colorspace",
+                    "bt709",
+                    "-color_primaries",
+                    "bt709",
+                    "-color_trc",
+                    "bt709",
+                ]);
                 enc
             }
             Preset::H264 if sc.has_encoder("libx264") => {

@@ -66,11 +66,21 @@ impl Workspace {
                 if p.extension().and_then(|e| e.to_str()) != Some("json") {
                     continue;
                 }
-                let Ok(v) = std::fs::read(&p).map_err(|_| ()).and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|_| ())) else {
+                let Ok(v) = std::fs::read(&p)
+                    .map_err(|_| ())
+                    .and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|_| ()))
+                else {
                     continue;
                 };
-                let id = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-                let desc = v["description"].as_str().unwrap_or("saved from a video").to_string();
+                let id = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let desc = v["description"]
+                    .as_str()
+                    .unwrap_or("saved from a video")
+                    .to_string();
                 out.push((id, desc, v));
             }
         }
@@ -124,7 +134,10 @@ impl Workspace {
             "tracks": tracks,
         });
         framehand_core::project::write_json_atomic(&dir.join(format!("{id}.json")), &doc)?;
-        Ok(Output::text(format!("saved template {id} ({} tracks)", doc["tracks"].as_array().map(|a| a.len()).unwrap_or(0))))
+        Ok(Output::text(format!(
+            "saved template {id} ({} tracks)",
+            doc["tracks"].as_array().map(|a| a.len()).unwrap_or(0)
+        )))
     }
 
     /// Copy a template's tracks onto a video at `at`, as new tracks on top.
@@ -141,7 +154,17 @@ impl Workspace {
         let mut cmds = vec![];
         for (n, track) in doc["tracks"].as_array().into_iter().flatten().enumerate() {
             let tid = (1..)
-                .map(|k| format!("trk_{}{}", slugify(&id).replace('-', "_"), if n + k == 1 { String::new() } else { (n + k).to_string() }))
+                .map(|k| {
+                    format!(
+                        "trk_{}{}",
+                        slugify(&id).replace('-', "_"),
+                        if n + k == 1 {
+                            String::new()
+                        } else {
+                            (n + k).to_string()
+                        }
+                    )
+                })
                 .find(|c| !taken.contains(c))
                 .expect("free id");
             taken.push(tid.clone());
@@ -183,7 +206,9 @@ impl Workspace {
                 .find(|m| m.id == id)
                 .map(|m| (m.clone(), project.media_path(m)))
         });
-        let out = project.renders_dir(video).join(format!("{video}-rev{}.otio", tl.rev));
+        let out = project
+            .renders_dir(video)
+            .join(format!("{video}-rev{}.otio", tl.rev));
         if let Some(d) = out.parent() {
             std::fs::create_dir_all(d).map_err(|e| ToolError::BadArgs(e.to_string()))?;
         }
@@ -198,13 +223,19 @@ impl Workspace {
     /// Make a playback proxy for a video file (background job).
     pub(crate) fn media_proxy(&mut self, args: &Value) -> ToolResult<Output> {
         let id = s(args, "media")?.to_string();
-        let height = arg(args, "height").and_then(Value::as_u64).unwrap_or(540).clamp(144, 1080) as u32;
+        let height = arg(args, "height")
+            .and_then(Value::as_u64)
+            .unwrap_or(540)
+            .clamp(144, 1080) as u32;
         let rec = self.project.media_record(&id)?;
         if rec.kind != framehand_core::media::MediaKind::Video {
             return bad(format!("{id} is not a video"));
         }
         if rec.info.height.is_some_and(|h| h <= height) {
-            return Ok(Output::text(format!("{id} is already {}p or smaller; no proxy needed", rec.info.height.unwrap_or(0))));
+            return Ok(Output::text(format!(
+                "{id} is already {}p or smaller; no proxy needed",
+                rec.info.height.unwrap_or(0)
+            )));
         }
         let sc = self.sidecar()?;
         let src = self.project.media_path(&rec);
@@ -216,7 +247,8 @@ impl Workspace {
             std::fs::create_dir_all(out.parent().expect("dir")).map_err(|e| e.to_string())?;
             let tmp = out.with_extension("part.mp4");
             p.set(0.05, "making proxy");
-            framehand_media::make_proxy(&sc, &src, rate, height, &tmp).map_err(|e| e.to_string())?;
+            framehand_media::make_proxy(&sc, &src, rate, height, &tmp)
+                .map_err(|e| e.to_string())?;
             std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
             let project = Project::open(&root).map_err(|e| e.to_string())?;
             let mut rec = project.media_record(&id).map_err(|e| e.to_string())?;
@@ -226,11 +258,16 @@ impl Workspace {
         });
         if b(args, "wait") {
             return match self.jobs.wait(&job) {
-                Some(JobStatus::Done { result }) => Ok(Output::text(format!("proxy ready: {}", result["path"].as_str().unwrap_or_default()))),
+                Some(JobStatus::Done { result }) => Ok(Output::text(format!(
+                    "proxy ready: {}",
+                    result["path"].as_str().unwrap_or_default()
+                ))),
                 Some(JobStatus::Failed { error }) => bad(format!("proxy failed: {error}")),
                 other => bad(format!("proxy job ended as {other:?}")),
             };
         }
-        Ok(Output::text(format!("making a {height}p proxy as job {job}")))
+        Ok(Output::text(format!(
+            "making a {height}p proxy as job {job}"
+        )))
     }
 }
