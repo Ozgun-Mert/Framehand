@@ -1,0 +1,16 @@
+[package]
+name = "framehand-media"
+description = "Framehand media service: FFmpeg sidecar probe, decode, encode, audio mix, proxies, thumbnails"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+framehand-core.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

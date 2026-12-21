@@ -1,18 +1,28 @@
-//! Framehand core.
+//! Framehand core: the data model and editing engine every surface shares
+//! (UI, in-app agent, MCP server, CLI). See `plan/PLAN.md` sections 4 and 5.
 //!
-//! The project store, timeline model, command log, media service, compositor,
-//! encoder, memory service, validator, job queue and agent drivers live here.
-//! See `plan/PLAN.md` section 4 for the architecture.
+//! - [`time`]: rational time, never floats in the model
+//! - [`timeline`]: the OTIO-inspired timeline
+//! - [`commands`] and [`history`]: edits, transactions, undo/redo, conflicts
+//! - [`project`]: project folders on disk with a SQLite search index
+//! - [`media`]: media records; [`jobs`]: background job queue
+//! - [`summary`]: compact text views for agents
+
+pub mod commands;
+pub mod history;
+pub mod ids;
+pub mod jobs;
+pub mod media;
+pub mod project;
+pub mod prop;
+pub mod summary;
+pub mod time;
+pub mod timeline;
+
+pub use commands::{Command, Edge, EditError, PlaceMode};
+pub use history::{Applied, Author, Editor, Transaction};
+pub use time::{Frames, Range, Rational, RationalTime};
+pub use timeline::{Format, Item, Timeline, Track, TrackKind};
 
 /// Crate version, as set in `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_is_set() {
-        assert!(!VERSION.is_empty());
-    }
-}

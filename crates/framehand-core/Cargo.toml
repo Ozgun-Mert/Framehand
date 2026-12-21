@@ -1,9 +1,16 @@
 [package]
 name = "framehand-core"
-description = "Framehand's Rust core: project store, timeline, command log, media, compositor"
+description = "Framehand's core model: rational time, timeline, commands with undo, project store, jobs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,96 @@
+use crate::sidecar::ts;
+use crate::{MediaResult, Sidecar};
+use framehand_core::Rational;
+use std::ffi::OsStr;
+use std::path::Path;
+
+/// One JPEG frame at `secs`, `width` pixels wide.
+pub fn thumbnail(sc: &Sidecar, src: &Path, secs: f64, width: u32, out: &Path) -> MediaResult<()> {
+    let seek = ts(secs);
+    let vf = format!("scale={width}:-2");
+    sc.run_ffmpeg(&[
+        OsStr::new("-y"),
+        OsStr::new("-ss"),
+        OsStr::new(&seek),
+        OsStr::new("-i"),
+        src.as_os_str(),
+        OsStr::new("-frames:v"),
+        OsStr::new("1"),
+        OsStr::new("-vf"),
+        OsStr::new(&vf),
+        OsStr::new("-q:v"),
+        OsStr::new("4"),
+        out.as_os_str(),
+    ])
+}
+
+/// A grid of `cols`x`rows` evenly spaced frames in one JPEG (plan P6: agents
+/// see small images, never raw video).
+pub fn contact_sheet(
+    sc: &Sidecar,
+    src: &Path,
+    duration_secs: f64,
+    cols: u32,
+    rows: u32,
+    tile_width: u32,
+    out: &Path,
+) -> MediaResult<()> {
+    let n = (cols * rows).max(1) as f64;
+    let step = (duration_secs / n).max(0.001);
+    let vf = format!(
+        "fps=1/{step:.6},scale={tile_width}:-2,drawtext=text='%{{pts\\:hms}}':x=4:y=4:fontcolor=white:fontsize=14:box=1:boxcolor=black@0.5,tile={cols}x{rows}"
+    );
+    let plain = format!("fps=1/{step:.6},scale={tile_width}:-2,tile={cols}x{rows}");
+    let base = |vf: &str| {
+        sc.run_ffmpeg(&[
+            OsStr::new("-y"),
+            OsStr::new("-i"),
+            src.as_os_str(),
+            OsStr::new("-vf"),
+            OsStr::new(vf),
+            OsStr::new("-frames:v"),
+            OsStr::new("1"),
+            OsStr::new("-q:v"),
+            OsStr::new("4"),
+            out.as_os_str(),
+        ])
+    };
+    // drawtext needs a font; builds without fontconfig fall back to no labels.
+    base(&vf).or_else(|_| base(&plain))
+}
+
+/// A playback proxy (plan 10.1): constant frame rate, `height` pixels tall,
+/// H.264 with frequent keyframes for scrubbing. Variable-frame-rate phone
+/// footage becomes constant here.
+pub fn make_proxy(
+    sc: &Sidecar,
+    src: &Path,
+    fps: Rational,
+    height: u32,
+    out: &Path,
+) -> MediaResult<()> {
+    let vf = format!("fps={}/{},scale=-2:{height}", fps.num, fps.den);
+    let codec = if sc.has_encoder("libx264") {
+        "libx264"
+    } else {
+        "mpeg4"
+    };
+    sc.run_ffmpeg(&[
+        OsStr::new("-y"),
+        OsStr::new("-i"),
+        src.as_os_str(),
+        OsStr::new("-vf"),
+        OsStr::new(&vf),
+        OsStr::new("-c:v"),
+        OsStr::new(codec),
+        OsStr::new("-g"),
+        OsStr::new("10"),
+        OsStr::new("-pix_fmt"),
+        OsStr::new("yuv420p"),
+        OsStr::new("-c:a"),
+        OsStr::new("aac"),
+        OsStr::new("-b:a"),
+        OsStr::new("128k"),
+        out.as_os_str(),
+    ])
+}
