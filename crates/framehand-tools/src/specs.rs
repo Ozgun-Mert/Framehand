@@ -229,6 +229,16 @@ pub fn all() -> Vec<ToolSpec> {
             read_only: false,
         },
         ToolSpec {
+            name: "footage_search",
+            description: "Find where words are said in the project's clips (whisper transcripts), e.g. to pick B-roll. Quotes search an exact phrase. Returns media ids with times.",
+            schema: obj(json!({
+                "query": {"type": "string"},
+                "transcribe": {"type": "boolean", "description": "Transcribe clips that have no transcript yet first (slow)."},
+                "limit": {"type": "integer"}
+            }), &["query"]),
+            read_only: true,
+        },
+        ToolSpec {
             name: "generation_import",
             description: "Download a clip, picture or sound you generated with a connected service (Higgsfield) into the project's media, with its prompt and model recorded. Use the result's https address.",
             schema: obj(json!({
@@ -478,7 +488,8 @@ pub fn all() -> Vec<ToolSpec> {
             description: "Export the video to a file in videos/<id>/renders/. Runs as a background job; returns a job id unless wait is true.",
             schema: obj(json!({
                 "video": video(),
-                "preset": {"type": "string", "enum": ["youtube_1080p", "youtube_4k", "shorts", "web_720p", "h265", "prores", "h264", "lossless"], "description": "Default h264 at the video's own size."},
+                "preset": {"type": "string", "enum": ["youtube_1080p", "youtube_4k", "youtube_shorts", "tiktok", "instagram_reels", "instagram_feed", "instagram_story", "shorts", "web_720p", "h265", "prores", "h264", "lossless"], "description": "Default h264 at the video's own size. Platform presets set the size and bring the sound to -14 LUFS; export_presets lists their length limits."},
+                "loudness": {"description": "LUFS to bring the sound to (-40 to -5), or false to keep the mix as it is. Default: the preset's."},
                 "hardware": {"type": "string", "enum": ["auto", "cpu", "nvenc", "amf", "qsv"], "description": "H.264/H.265 encoder: a graphics card's (NVIDIA, AMD, Intel) or the CPU. Default auto: the first card encoder that works here, else the CPU."},
                 "wait": {"type": "boolean"}
             }), &["video"]),

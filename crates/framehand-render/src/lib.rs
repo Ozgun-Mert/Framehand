@@ -13,7 +13,8 @@ pub mod text;
 
 pub use compose::Compositor;
 pub use export::{
-    audio_plan, export, named_presets, output_size, ExportOptions, ExportReport, NamedPreset,
+    audio_plan, export, frame_shape, named_presets, output_size, ExportOptions, ExportReport,
+    NamedPreset,
 };
 pub use source::{FrameSource, MediaSource, Mode};
 

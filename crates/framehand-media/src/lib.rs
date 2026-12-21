@@ -14,7 +14,8 @@ mod sidecar;
 mod thumbs;
 
 pub use audio::{
-    decode_audio_mono, detect_silences, loudness, mix_audio, peaks, AudioPiece, Loudness,
+    decode_audio_mono, detect_silences, loudness, mix_audio, normalize_loudness, peaks, AudioPiece,
+    Loudness, Normalized,
 };
 pub use decode::{decode_frame, decode_image, FrameReader, RgbaImage};
 pub use encode::{resolve_hardware, working_hardware, Encoder, Hardware, Preset};
