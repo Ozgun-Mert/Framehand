@@ -773,7 +773,7 @@ impl Workspace {
         Ok(t)
     }
 
-    fn transcribe_file(
+    pub(crate) fn transcribe_file(
         &mut self,
         path: &Path,
         range: Option<(f64, f64)>,

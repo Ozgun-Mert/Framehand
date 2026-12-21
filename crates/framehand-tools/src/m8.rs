@@ -86,6 +86,13 @@ pub fn search_transcript(media: &str, t: &stt::Transcript, query: &str) -> Vec<H
 }
 
 impl Workspace {
+    /// What is said in a short recording (voice prompts in the chat, M8).
+    /// The first use downloads the speech model.
+    pub fn transcribe_voice(&mut self, path: &Path) -> ToolResult<String> {
+        let t = self.transcribe_file(path, None, None)?;
+        Ok(t.text())
+    }
+
     fn cached_transcript(&self, id: &str) -> Option<stt::Transcript> {
         let p = self
             .project
@@ -156,106 +163,6 @@ impl Workspace {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn t(segs: &[(f64, f64, &str)]) -> stt::Transcript {
-        stt::Transcript {
-            language: "en".into(),
-            model: "test".into(),
-            segments: segs
-                .iter()
-                .map(|(a, b, x)| stt::Segment {
-                    start: *a,
-                    end: *b,
-                    text: x.to_string(),
-                })
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn finds_words_and_phrases() {
-        let tr = t(&[
-            (0.0, 2.0, "Welcome back to the workshop."),
-            (2.0, 4.5, "Today we build a wooden"),
-            (4.5, 6.0, "birdhouse, step by step!"),
-            (6.0, 8.0, "The house needs a roof."),
-        ]);
-        let h = search_transcript("med_1", &tr, "wooden birdhouse");
-        assert_eq!(h.len(), 1);
-        assert_eq!((h[0].start, h[0].end), (2.0, 6.0));
-        // Word starts count for longer words: "work" finds "workshop".
-        assert_eq!(search_transcript("med_1", &tr, "work").len(), 1);
-        assert!(search_transcript("med_1", &tr, "\"house needs\"").len() == 1);
-        assert!(search_transcript("med_1", &tr, "\"needs house\"").is_empty());
-        assert!(search_transcript("med_1", &tr, "  !! ").is_empty());
-        assert!(search_transcript("med_1", &tr, "garden").is_empty());
-    }
-
-    /// A grey frame with a skin-coloured block centred at `cx` (0..1).
-    fn frame_with_person(cx: f64) -> RgbaImage {
-        let (w, h) = (160u32, 90u32);
-        let mut data = vec![0u8; (w * h * 4) as usize];
-        for y in 0..h {
-            for x in 0..w {
-                let i = ((y * w + x) * 4) as usize;
-                let inside = (x as f64 - cx * w as f64).abs() < 10.0 && y > 20 && y < 80;
-                let px = if inside {
-                    [224, 172, 140]
-                } else {
-                    [70, 90, 110]
-                };
-                data[i..i + 3].copy_from_slice(&px);
-                data[i + 3] = 255;
-            }
-        }
-        RgbaImage {
-            width: w,
-            height: h,
-            data,
-        }
-    }
-
-    #[test]
-    fn follows_the_person() {
-        for cx in [0.2, 0.5, 0.8] {
-            let (x, share) = subject_x(&frame_with_person(cx), None).unwrap();
-            assert!((x - cx).abs() < 0.03, "{cx} -> {x}");
-            assert!(share > 0.05);
-        }
-        let empty = RgbaImage {
-            width: 160,
-            height: 90,
-            data: vec![80; 160 * 90 * 4],
-        };
-        assert!(subject_x(&empty, None).is_none());
-    }
-
-    #[test]
-    fn crop_path_holds_still_and_moves_when_needed() {
-        let samples = vec![
-            (0, None),
-            (15, Some(0.30)),
-            (30, Some(0.31)),
-            (45, Some(0.95)), // one stray reading
-            (60, Some(0.30)),
-            (75, Some(0.70)),
-            (90, Some(0.71)),
-            (105, Some(0.70)),
-        ];
-        let p = crop_path(&samples, 0.04);
-        assert_eq!(p[0], (0, 0.30));
-        assert!(
-            p.iter().all(|(_, x)| *x < 0.9),
-            "stray reading ignored: {p:?}"
-        );
-        assert!((p.last().unwrap().1 - 0.70).abs() < 0.02, "{p:?}");
-        assert!(p.len() <= 3, "{p:?}");
-    }
-}
-
 // ---- auto vertical crop (reframe) ----
 
 /// Where the person is across a small frame, as a fraction of its width
@@ -271,7 +178,7 @@ pub fn subject_x(img: &RgbaImage, prev: Option<&RgbaImage>) -> Option<(f64, f64)
     let same = prev.filter(|p| p.width == img.width && p.height == img.height);
     let mut cols = vec![0f64; w];
     for y in 0..h {
-        for x in 0..w {
+        for (x, col) in cols.iter_mut().enumerate() {
             let i = (y * w + x) * 4;
             let (r, g, b) = (
                 img.data[i] as f64,
@@ -293,7 +200,7 @@ pub fn subject_x(img: &RgbaImage, prev: Option<&RgbaImage>) -> Option<(f64, f64)
                     v += 0.5;
                 }
             }
-            cols[x] += v;
+            *col += v;
         }
     }
     let total: f64 = cols.iter().sum();
@@ -476,5 +383,105 @@ impl Workspace {
             "made {id} \"{name}\" 1080x1920 from {video}: {followed} clip(s) follow the person on screen. \
              Check it with frames_contact_sheet; titles keep their places and may need moving."
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(segs: &[(f64, f64, &str)]) -> stt::Transcript {
+        stt::Transcript {
+            language: "en".into(),
+            model: "test".into(),
+            segments: segs
+                .iter()
+                .map(|(a, b, x)| stt::Segment {
+                    start: *a,
+                    end: *b,
+                    text: x.to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn finds_words_and_phrases() {
+        let tr = t(&[
+            (0.0, 2.0, "Welcome back to the workshop."),
+            (2.0, 4.5, "Today we build a wooden"),
+            (4.5, 6.0, "birdhouse, step by step!"),
+            (6.0, 8.0, "The house needs a roof."),
+        ]);
+        let h = search_transcript("med_1", &tr, "wooden birdhouse");
+        assert_eq!(h.len(), 1);
+        assert_eq!((h[0].start, h[0].end), (2.0, 6.0));
+        // Word starts count for longer words: "work" finds "workshop".
+        assert_eq!(search_transcript("med_1", &tr, "work").len(), 1);
+        assert!(search_transcript("med_1", &tr, "\"house needs\"").len() == 1);
+        assert!(search_transcript("med_1", &tr, "\"needs house\"").is_empty());
+        assert!(search_transcript("med_1", &tr, "  !! ").is_empty());
+        assert!(search_transcript("med_1", &tr, "garden").is_empty());
+    }
+
+    /// A grey frame with a skin-coloured block centred at `cx` (0..1).
+    fn frame_with_person(cx: f64) -> RgbaImage {
+        let (w, h) = (160u32, 90u32);
+        let mut data = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let i = ((y * w + x) * 4) as usize;
+                let inside = (x as f64 - cx * w as f64).abs() < 10.0 && y > 20 && y < 80;
+                let px = if inside {
+                    [224, 172, 140]
+                } else {
+                    [70, 90, 110]
+                };
+                data[i..i + 3].copy_from_slice(&px);
+                data[i + 3] = 255;
+            }
+        }
+        RgbaImage {
+            width: w,
+            height: h,
+            data,
+        }
+    }
+
+    #[test]
+    fn follows_the_person() {
+        for cx in [0.2, 0.5, 0.8] {
+            let (x, share) = subject_x(&frame_with_person(cx), None).unwrap();
+            assert!((x - cx).abs() < 0.03, "{cx} -> {x}");
+            assert!(share > 0.05);
+        }
+        let empty = RgbaImage {
+            width: 160,
+            height: 90,
+            data: vec![80; 160 * 90 * 4],
+        };
+        assert!(subject_x(&empty, None).is_none());
+    }
+
+    #[test]
+    fn crop_path_holds_still_and_moves_when_needed() {
+        let samples = vec![
+            (0, None),
+            (15, Some(0.30)),
+            (30, Some(0.31)),
+            (45, Some(0.95)), // one stray reading
+            (60, Some(0.30)),
+            (75, Some(0.70)),
+            (90, Some(0.71)),
+            (105, Some(0.70)),
+        ];
+        let p = crop_path(&samples, 0.04);
+        assert_eq!(p[0], (0, 0.30));
+        assert!(
+            p.iter().all(|(_, x)| *x < 0.9),
+            "stray reading ignored: {p:?}"
+        );
+        assert!((p.last().unwrap().1 - 0.70).abs() < 0.02, "{p:?}");
+        assert!(p.len() <= 3, "{p:?}");
     }
 }

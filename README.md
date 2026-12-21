@@ -45,6 +45,10 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
   own Higgsfield subscription (you sign in inside Claude Code or Codex), with an
   Allow/Deny prompt per generation; results land in the media bin with their
   prompt and model.
+- M8 creator tools: speak your chat messages, make a vertical copy that
+  follows the person on screen, platform export presets (YouTube, Shorts,
+  TikTok, Instagram) with the right size and loudness, and search clips by
+  what's said.
 
 `docs/TRY-IT.md` shows what to run, including on Windows.
 

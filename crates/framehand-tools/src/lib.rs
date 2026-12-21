@@ -110,7 +110,7 @@ fn fmt_secs(secs: f64) -> String {
         format!("{s}s")
     } else if s < 3600 {
         format!("{} min", (s + 30) / 60)
-    } else if s % 3600 == 0 {
+    } else if s.is_multiple_of(3600) {
         format!("{}h", s / 3600)
     } else {
         format!("{}h {} min", s / 3600, (s % 3600 + 30) / 60)

@@ -54,8 +54,8 @@ packaging/              scripts that fetch the bundled sidecars (FFmpeg, Kokoro,
                         them against checksums.sha256 and stage the installer
 ```
 
-Planned, added in its milestone: voice prompts, auto vertical crop,
-platform presets and footage search (M8).
+All milestones in the plan (M0 to M8) are built; new work starts with a plan
+change.
 
 Key ideas in the code:
 

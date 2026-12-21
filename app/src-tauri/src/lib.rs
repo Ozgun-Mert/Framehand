@@ -65,6 +65,15 @@ async fn set_hardware(b: B<'_>, hardware: String) -> Res<Settings> {
     b.set_hardware(&hardware)
 }
 
+/// A spoken chat message to text (M8).
+#[tauri::command]
+async fn voice_to_text(b: B<'_>, project: PathBuf, audio: String, ext: String) -> Res<String> {
+    let b = b.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || b.voice_to_text(&project, &audio, &ext))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn set_higgsfield(b: B<'_>, on: bool, ask: bool) -> Res<Settings> {
     b.set_higgsfield(on, ask)
@@ -356,6 +365,7 @@ pub fn run() {
             set_playback_proxies,
             set_higgsfield,
             answer_approval,
+            voice_to_text,
             hardware_found,
             set_projects_dir,
             clis,

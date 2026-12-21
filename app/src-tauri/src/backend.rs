@@ -646,6 +646,41 @@ impl Backend {
     }
 
     /// The video's sound as WAV bytes for playback.
+    /// Turn a spoken chat message (base64 audio from the microphone, webm,
+    /// ogg or wav) into text with whisper (M8 voice prompts).
+    pub fn voice_to_text(&self, project: &Path, audio_b64: &str, ext: &str) -> Res<String> {
+        use base64::Engine;
+        if !["webm", "ogg", "wav", "m4a", "mp4"].contains(&ext) {
+            return Err(format!("unsupported recording type {ext}"));
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(audio_b64)
+            .map_err(err)?;
+        if bytes.len() > 50 << 20 {
+            return Err("the recording is too long".into());
+        }
+        let dir = Project::open(project)
+            .map_err(err)?
+            .root()
+            .join("cache")
+            .join("voice");
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let file = dir.join(format!(
+            "prompt-{}-{}.{ext}",
+            std::process::id(),
+            framehand_core::project::now_secs()
+        ));
+        std::fs::write(&file, bytes).map_err(err)?;
+        let text = self.with_ws(project, |w| w.transcribe_voice(&file).map_err(err));
+        let _ = std::fs::remove_file(&file);
+        let text = text?;
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return Err("I didn't hear any words.".into());
+        }
+        Ok(text)
+    }
+
     pub fn preview_mix(&self, project: &Path, video: &str) -> Res<Vec<u8>> {
         let path = self.with_ws(project, |w| w.preview_mix(video).map_err(err))?;
         std::fs::read(path).map_err(err)
