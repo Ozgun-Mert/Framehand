@@ -1,0 +1,31 @@
+[package]
+name = "framehand-agents"
+description = "Framehand's drivers for the official Claude Code and Codex CLIs, and agent chat sessions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+framehand-core.workspace = true
+framehand-media.workspace = true
+framehand-tools.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Only for the test stand-ins below.
+framehand-mcp = { workspace = true, optional = true }
+tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
+
+[features]
+# Builds `fh-fake-cli`, a stand-in for `claude` and `codex` used by the tests.
+# Never part of a release build.
+test-clis = ["dep:framehand-mcp", "dep:tokio"]
+
+[[bin]]
+name = "fh-fake-cli"
+path = "src/bin/fh-fake-cli.rs"
+required-features = ["test-clis"]
+
+[dev-dependencies]
+tempfile.workspace = true

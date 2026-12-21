@@ -1,0 +1,163 @@
+//! Chat sessions end to end with stand-ins for `claude` and `codex` that
+//! speak their real protocols and call Framehand's real MCP server.
+//! Run with `cargo test -p framehand-agents --features test-clis`.
+#![cfg(feature = "test-clis")]
+
+use framehand_agents::session::{ChatSession, ChatSetup};
+use framehand_agents::{AgentError, AgentEvent, Cli};
+use framehand_core::project::Project;
+use framehand_core::{Format, Rational};
+use std::path::{Path, PathBuf};
+
+const FAKE: &str = env!("CARGO_BIN_EXE_fh-fake-cli");
+
+fn project(dir: &Path) -> (PathBuf, String) {
+    let mut p = Project::create(dir, "Agents", Format::new(320, 180, Rational::fps(25))).unwrap();
+    let tl = p.create_video("Short", None).unwrap();
+    // A track for the agent's title.
+    let mut ws = framehand_tools::Workspace::open(p.root(), framehand_core::Author::User).unwrap();
+    ws.call("edit", &serde_json::json!({"video": tl.id, "commands": [{"op": "add_track", "kind": "video", "name": "V1"}]}))
+        .unwrap();
+    (p.root().to_path_buf(), tl.id)
+}
+
+fn setup(root: &Path, video: &str, cli: Cli) -> ChatSetup {
+    ChatSetup {
+        project: root.into(),
+        video: video.into(),
+        cli,
+        bin: FAKE.into(),
+        model: Some("fake-model-a".into()),
+        mcp_command: FAKE.into(),
+        mcp_prefix: vec!["mcp".into()],
+        raw_log: None,
+    }
+}
+
+fn turn(s: &mut ChatSession, msg: &str) -> (Vec<AgentEvent>, Result<(), AgentError>) {
+    let mut evs = vec![];
+    let r = s.send(msg, false, &mut |e| evs.push(e.clone()));
+    (evs, r)
+}
+
+#[test]
+fn claude_chat_edits_the_timeline() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, vid) = project(dir.path());
+    let mut s = ChatSession::new(setup(&root, &vid, Cli::Claude));
+    let (evs, r) = turn(&mut s, "Title: Hello there");
+    r.unwrap();
+    assert!(
+        matches!(&evs[0], AgentEvent::Started { model: Some(m), tools, .. }
+        if m == "fake-model-a" && tools.iter().any(|t| t == "mcp__framehand__text_add")),
+        "{evs:?}"
+    );
+    assert!(evs.iter().any(
+        |e| matches!(e, AgentEvent::ToolCall { name, framehand: true, .. } if name == "text_add")
+    ));
+    assert!(
+        evs.iter()
+            .any(|e| matches!(e, AgentEvent::ToolResult { ok: true, .. })),
+        "{evs:?}"
+    );
+    assert!(evs
+        .iter()
+        .any(|e| matches!(e, AgentEvent::TurnDone { usage: Some(_) })));
+    assert!(evs
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Checkpoint { .. })));
+    // The image it made is now project media, with its prompt on record.
+    let gen = evs
+        .iter()
+        .find_map(|e| match e {
+            AgentEvent::Generated { media, .. } => Some(media.clone()),
+            _ => None,
+        })
+        .expect("generated media imported");
+    let p = Project::open(&root).unwrap();
+    let rec = p.media_record(&gen).unwrap();
+    assert_eq!(rec.generated.unwrap().prompt, "Title: Hello there");
+    // The timeline really changed, through the MCP server.
+    let tl = p.load_timeline(&vid).unwrap();
+    assert!(serde_json::to_string(&tl).unwrap().contains("Hello there"));
+    // Same CLI process for the next turn; the chat log has everything.
+    let (evs2, r) = turn(&mut s, "Second title");
+    r.unwrap();
+    assert!(
+        !evs2.iter().any(|e| matches!(e, AgentEvent::Started { .. })),
+        "one process per chat"
+    );
+    let chat = p.chat(&vid).unwrap();
+    assert_eq!(chat.iter().filter(|c| c["role"] == "user").count(), 2);
+    assert!(chat.iter().any(|c| c["event"]["kind"] == "tool_call"));
+    assert_eq!(
+        p.checkpoints(&vid).unwrap().len(),
+        2,
+        "a checkpoint per turn"
+    );
+}
+
+#[test]
+fn codex_chat_declines_other_approvals() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, vid) = project(dir.path());
+    let mut s = ChatSession::new(setup(&root, &vid, Cli::Codex));
+    let (evs, r) = turn(&mut s, "Title: From Codex");
+    r.unwrap();
+    assert!(evs.iter().any(|e| matches!(e, AgentEvent::ToolCall { name, framehand: true, .. } if name == "text_add")), "{evs:?}");
+    assert!(
+        evs.iter().any(|e| matches!(
+            e,
+            AgentEvent::ApprovalRequested {
+                approved: false,
+                ..
+            }
+        )),
+        "{evs:?}"
+    );
+    assert!(
+        evs.iter()
+            .any(|e| matches!(e, AgentEvent::Text { text } if text.contains("decline"))),
+        "{evs:?}"
+    );
+    let tl = Project::open(&root).unwrap().load_timeline(&vid).unwrap();
+    assert!(serde_json::to_string(&tl)
+        .unwrap()
+        .contains("Title: From Codex"));
+    let models =
+        framehand_agents::codex::CodexDriver::list_models(Path::new(FAKE), dir.path()).unwrap();
+    assert_eq!(models["data"][1]["id"], "fake-model-b");
+}
+
+#[test]
+fn a_crashed_cli_is_reported_and_restarted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, vid) = project(dir.path());
+    let mut s = ChatSession::new(setup(&root, &vid, Cli::Claude));
+    let (evs, r) = turn(&mut s, "crash please");
+    assert!(r.is_err());
+    assert!(evs.iter().any(|e| matches!(e, AgentEvent::Error { .. })));
+    assert!(!s.is_running());
+    let (_, r) = turn(&mut s, "Back again");
+    r.unwrap();
+    // A missing CLI is a clear error, not a hang.
+    let mut bad = setup(&root, &vid, Cli::Claude);
+    bad.bin = dir.path().join("no-such-claude");
+    let mut s = ChatSession::new(bad);
+    let (_, r) = turn(&mut s, "hi");
+    assert!(matches!(r, Err(AgentError::Spawn(..))), "{r:?}");
+}
+
+#[test]
+fn stop_ends_a_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, vid) = project(dir.path());
+    let mut s = ChatSession::new(setup(&root, &vid, Cli::Claude));
+    turn(&mut s, "warm up").1.unwrap();
+    let h = s.stop_handle();
+    h.stop();
+    // The process is gone, so the next send fails as stopped, then restarts.
+    let (_, r) = turn(&mut s, "after stop");
+    assert!(r.is_err());
+    turn(&mut s, "and again").1.unwrap();
+}

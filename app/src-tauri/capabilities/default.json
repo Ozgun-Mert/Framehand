@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window calls Framehand's own commands and listens to agent events.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -82,3 +82,59 @@ jobs:
       - run: cargo test --workspace -- --nocapture
         env:
           RUST_BACKTRACE: "1"
+      # Agent drivers against fake Claude Code and Codex programs (never the
+      # real ones, which would spend a plan).
+      - run: cargo clippy -p framehand-agents --features test-clis --all-targets -- -D warnings
+      - run: cargo test -p framehand-agents --features test-clis -- --nocapture
+
+  app:
+    name: App (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Check out
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          git clone --depth 1 --branch "$BRANCH" "https://x-access-token:${TOKEN}@github.com/${REPO}.git" .
+          git log -1 --format='%H %s'
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            librsvg2-dev libxdo-dev libssl-dev ffmpeg mesa-vulkan-drivers
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Web UI
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            app/src-tauri -> target
+      - run: cargo fmt --manifest-path app/src-tauri/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Fake agent CLI for the app's chat test
+        shell: bash
+        run: |
+          cargo build -p framehand-agents --features test-clis --bin fh-fake-cli
+          exe=target/debug/fh-fake-cli
+          [ -f "$exe.exe" ] && exe="$exe.exe"
+          echo "FRAMEHAND_TEST_FAKE_CLI=$PWD/$exe" >> "$GITHUB_ENV"
+      - run: cargo test --manifest-path app/src-tauri/Cargo.toml -- --nocapture
+        env:
+          RUST_BACKTRACE: "1"

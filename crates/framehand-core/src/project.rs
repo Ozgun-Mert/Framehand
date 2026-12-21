@@ -228,6 +228,13 @@ impl Project {
         write_json_atomic(&self.root.join("project.json"), &self.file)
     }
 
+    /// Set one project setting (`project.json` → `settings`), e.g.
+    /// `memory_auto_approve`.
+    pub fn set_setting(&mut self, key: &str, value: serde_json::Value) -> StoreResult<()> {
+        self.file.settings.insert(key.into(), value);
+        write_json_atomic(&self.root.join("project.json"), &self.file)
+    }
+
     fn video_dir(&self, id: &str) -> PathBuf {
         self.root.join("videos").join(id)
     }
@@ -300,6 +307,30 @@ impl Project {
 
     pub fn save_history(&self, video: &str, history: &History) -> StoreResult<()> {
         write_json_atomic(&self.video_dir(video).join("history.json"), history)
+    }
+
+    /// The folder agents work in for a video (`videos/<id>/agent/`): their
+    /// working directory, where files they generate land (plan P4c).
+    pub fn agent_dir(&self, video: &str) -> PathBuf {
+        self.video_dir(video).join("agent")
+    }
+
+    /// Append one entry to a video's chat log (`chat.jsonl`, plan section 5).
+    pub fn append_chat(&self, video: &str, entry: &serde_json::Value) -> StoreResult<()> {
+        append_jsonl(&self.video_dir(video).join("chat.jsonl"), entry)
+    }
+
+    /// The chat log of a video, oldest first. Damaged lines are skipped.
+    pub fn chat(&self, video: &str) -> StoreResult<Vec<serde_json::Value>> {
+        let p = self.video_dir(video).join("chat.jsonl");
+        if !p.is_file() {
+            return Ok(vec![]);
+        }
+        let text = io(&p, std::fs::read_to_string(&p))?;
+        Ok(text
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect())
     }
 
     /// Append a transaction to the video's command log (`commands.jsonl`).
