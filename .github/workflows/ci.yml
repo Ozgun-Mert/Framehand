@@ -139,7 +139,10 @@ jobs:
           cargo build -p framehand-agents --features test-clis --bin fh-fake-cli
           exe=target/debug/fh-fake-cli
           [ -f "$exe.exe" ] && exe="$exe.exe"
-          echo "FRAMEHAND_TEST_FAKE_CLI=$PWD/$exe" >> "$GITHUB_ENV"
+          path="$PWD/$exe"
+          # Windows programs need a Windows path, not Git Bash's /d/a/...
+          command -v cygpath > /dev/null && path=$(cygpath -w "$path")
+          echo "FRAMEHAND_TEST_FAKE_CLI=$path" >> "$GITHUB_ENV"
       - run: cargo test --manifest-path app/src-tauri/Cargo.toml -- --nocapture
         env:
           RUST_BACKTRACE: "1"
