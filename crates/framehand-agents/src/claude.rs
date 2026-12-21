@@ -1,7 +1,10 @@
 //! Claude Code: `claude -p` with stream-json in and out, one process per chat
 //! (M0 spike c). Never `--bare` (it ignores the plan login, RULES 6). Only
 //! Framehand's MCP server is loaded (`--strict-mcp-config`) and only its tools
-//! are pre-approved (`--allowedTools mcp__framehand`, RULES 8).
+//! are pre-approved (`--allowedTools mcp__framehand`, RULES 8). Claude Code's
+//! own tools that run commands, touch files or go on the web are switched
+//! off (`--disallowedTools`), so the agent can only work through Framehand,
+//! whatever the user's own Claude Code settings allow.
 
 use crate::{
     framehand_tool, line_reader, log_line, AgentError, AgentEvent, AgentResult, Driver,
@@ -25,6 +28,32 @@ pub struct ClaudeDriver {
     pub turn_timeout: Duration,
 }
 
+/// Claude Code's built-in tools, all off for Framehand's agents (deny rules
+/// win over any allow in the user's settings).
+pub const BUILTIN_TOOLS: &[&str] = &[
+    "Bash",
+    "BashOutput",
+    "KillShell",
+    "KillBash",
+    "Read",
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "NotebookEdit",
+    "NotebookRead",
+    "Glob",
+    "Grep",
+    "LS",
+    "WebFetch",
+    "WebSearch",
+    "Task",
+    "Agent",
+    "TodoWrite",
+    "SlashCommand",
+    "Skill",
+    "ExitPlanMode",
+];
+
 /// The arguments Framehand passes to `claude` (tested: never `--bare`).
 pub fn args(cfg: &SessionConfig, mcp_config: &std::path::Path) -> Vec<String> {
     let mut a: Vec<String> = [
@@ -43,6 +72,10 @@ pub fn args(cfg: &SessionConfig, mcp_config: &std::path::Path) -> Vec<String> {
     a.push("--strict-mcp-config".into());
     a.push("--allowedTools".into());
     a.push(format!("mcp__{MCP_SERVER_NAME}"));
+    a.push("--disallowedTools".into());
+    a.push(BUILTIN_TOOLS.join(","));
+    a.push("--permission-mode".into());
+    a.push("default".into());
     if !cfg.system_prompt.is_empty() {
         a.push("--append-system-prompt".into());
         a.push(cfg.system_prompt.clone());
@@ -271,6 +304,10 @@ mod tests {
         let i = a.iter().position(|x| x == "--allowedTools").unwrap();
         assert_eq!(a[i + 1], "mcp__framehand");
         assert!(a.iter().any(|x| x == "--strict-mcp-config"));
+        let d = a.iter().position(|x| x == "--disallowedTools").unwrap();
+        for t in ["Bash", "Read", "Write", "Edit", "WebFetch"] {
+            assert!(a[d + 1].split(',').any(|x| x == t), "{t} must be off");
+        }
         let m = a.iter().position(|x| x == "--model").unwrap();
         assert_eq!(a[m + 1], "sonnet");
     }
