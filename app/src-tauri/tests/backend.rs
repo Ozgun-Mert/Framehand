@@ -189,7 +189,9 @@ fn approvals_wait_for_the_user() {
         let shown = rx.recv().unwrap();
         assert_eq!(shown["tool"], "generate_video");
         assert_eq!(shown["input"]["prompt"], "fox");
-        b.approvals.answer(shown["id"].as_u64().unwrap(), allow).unwrap();
+        b.approvals
+            .answer(shown["id"].as_u64().unwrap(), allow)
+            .unwrap();
         assert_eq!(t.join().unwrap(), allow);
     }
     // Stop answers no for that chat.
@@ -198,5 +200,8 @@ fn approvals_wait_for_the_user() {
     let shown = rx.recv().unwrap();
     b.approvals.deny_chat("chat");
     assert!(!t.join().unwrap());
-    assert!(b.approvals.answer(shown["id"].as_u64().unwrap(), true).is_err());
+    assert!(b
+        .approvals
+        .answer(shown["id"].as_u64().unwrap(), true)
+        .is_err());
 }
