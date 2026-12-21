@@ -1,0 +1,9 @@
+# whisper.cpp (in framehand-speech) builds for the build machine's own CPU by
+# default, so a binary made on one machine can crash on another with an
+# "illegal instruction". Build it for any x86-64 PC with AVX2 instead.
+[env]
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"

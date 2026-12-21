@@ -35,6 +35,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          # Bumped when build settings change (whisper.cpp CPU flags).
+          key: portable-cpu
           workspaces: |
             .
             spikes
