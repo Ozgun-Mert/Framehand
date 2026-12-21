@@ -40,7 +40,15 @@ struct RawStream {
 
 /// Probe a file. SVG files are not probed (FFmpeg doesn't read them).
 pub fn probe(sc: &Sidecar, path: &Path) -> MediaResult<Probe> {
-    if kind_from_extension(path) == Some(MediaKind::Svg) {
+    // Only files with a media extension. FFmpeg also reads plain text (as
+    // "tty" art), which would let any file be shown as frames.
+    let Some(ext_kind) = kind_from_extension(path) else {
+        return Err(MediaError::Invalid(format!(
+            "{} is not a video, audio, image or SVG file",
+            path.display()
+        )));
+    };
+    if ext_kind == MediaKind::Svg {
         return Ok(Probe {
             kind: MediaKind::Svg,
             info: MediaInfo::default(),
@@ -106,23 +114,24 @@ pub fn probe(sc: &Sidecar, path: &Path) -> MediaResult<Probe> {
             _ => {}
         }
     }
-    let image_format = raw
+    if raw
         .format
         .as_ref()
         .and_then(|f| f.format_name.as_deref())
-        .is_some_and(|n| n.contains("image2") || n.ends_with("_pipe"));
-    let kind = match kind_from_extension(path) {
-        Some(k) => k,
-        None if image_format => MediaKind::Image,
-        None if has_video => MediaKind::Video,
-        None if info.sample_rate.is_some() => MediaKind::Audio,
-        None => {
-            return Err(MediaError::Invalid(format!(
-                "{} has no audio or video",
-                path.display()
-            )))
-        }
-    };
+        .is_some_and(|n| n.split(',').any(|f| matches!(f, "tty" | "data" | "bin")))
+    {
+        return Err(MediaError::Invalid(format!(
+            "{} is not a media file",
+            path.display()
+        )));
+    }
+    let kind = ext_kind;
+    if kind != MediaKind::Image && !has_video && info.sample_rate.is_none() {
+        return Err(MediaError::Invalid(format!(
+            "{} has no audio or video",
+            path.display()
+        )));
+    }
     if kind == MediaKind::Image {
         info.duration_secs = None;
         info.fps = None;

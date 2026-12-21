@@ -148,13 +148,29 @@ pub fn espeak(assets: &Assets, lang: &str, text: &str) -> Res<String> {
         // espeak-ng wants the folder that holds espeak-ng-data.
         cmd.arg(format!("--path={}", d.parent().unwrap_or(d).display()));
     }
-    cmd.arg(text);
+    // The text goes in on stdin, never as an argument, so text that starts
+    // with "-" can't be read as an espeak-ng option (such as -w <file>).
+    cmd.arg("--stdin");
+    cmd.stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // no console window
     }
-    let out = cmd.output().map_err(|e| format!("espeak-ng: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("espeak-ng: {e}"))?;
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().ok_or("espeak-ng: no stdin")?;
+        stdin
+            .write_all(text.as_bytes())
+            .and_then(|_| stdin.write_all(b"\n"))
+            .map_err(|e| format!("espeak-ng: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("espeak-ng: {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "espeak-ng failed: {}",

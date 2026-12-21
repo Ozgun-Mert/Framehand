@@ -241,8 +241,15 @@ impl Project {
         write_json_atomic(&self.root.join("project.json"), &self.file)
     }
 
+    /// The folder of a video. Ids that aren't plain Framehand ids (anything
+    /// with a path separator or `..`) map to a folder that never exists, so a
+    /// tool argument can't reach outside the project.
     fn video_dir(&self, id: &str) -> PathBuf {
-        self.root.join("videos").join(id)
+        if crate::ids::is_valid_id(id) {
+            self.root.join("videos").join(id)
+        } else {
+            self.root.join("videos").join("_not_a_video_")
+        }
     }
 
     fn taken_ids(&self) -> StoreResult<HashSet<String>> {
@@ -445,6 +452,9 @@ impl Project {
             .video_dir(video)
             .join("checkpoints")
             .join(format!("{id}.json"));
+        if !crate::ids::is_valid_id(id) {
+            return Err(StoreError::NotFound(format!("checkpoint {id}")));
+        }
         if !p.is_file() {
             return Err(StoreError::NotFound(format!("checkpoint {id}")));
         }

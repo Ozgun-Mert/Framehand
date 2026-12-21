@@ -183,16 +183,17 @@ impl Workspace {
 
     pub(crate) fn lut_import(&mut self, args: &Value) -> ToolResult<Output> {
         let path = PathBuf::from(s(args, "path")?);
+        // Check the name before reading, so only .cube files are ever opened.
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| n.to_lowercase().ends_with(".cube") && !n.starts_with('.'))
+            .ok_or_else(|| ToolError::BadArgs("give a .cube file".into()))?
+            .to_string();
         let text = std::fs::read_to_string(&path)
             .map_err(|e| ToolError::BadArgs(format!("{}: {e}", path.display())))?;
         let lut = framehand_render::color::Lut::parse(&text)
             .map_err(|e| ToolError::BadArgs(format!("{}: {e}", path.display())))?;
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| n.to_lowercase().ends_with(".cube"))
-            .ok_or_else(|| ToolError::BadArgs("give a .cube file".into()))?
-            .to_string();
         let dir = self.luts_dir();
         std::fs::create_dir_all(&dir).map_err(|e| ToolError::BadArgs(e.to_string()))?;
         std::fs::write(dir.join(&name), text).map_err(|e| ToolError::BadArgs(e.to_string()))?;

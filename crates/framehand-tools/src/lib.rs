@@ -737,6 +737,12 @@ impl Workspace {
 
     fn media_import(&mut self, args: &Value) -> ToolResult<Output> {
         let path = PathBuf::from(s(args, "path")?);
+        if framehand_core::media::kind_from_extension(&path).is_none() {
+            return bad(format!(
+                "{} is not a video, audio, image or SVG file",
+                path.display()
+            ));
+        }
         let sc = self.sidecar()?;
         let p = framehand_media::probe(&sc, &path)?;
         let mode = if b(args, "link") {
