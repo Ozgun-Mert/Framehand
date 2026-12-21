@@ -28,6 +28,10 @@ pub struct ChatSetup {
     /// Extra arguments before `--project` (usually just `mcp`).
     pub mcp_prefix: Vec<String>,
     pub raw_log: Option<PathBuf>,
+    /// Remote MCP servers the user turned on (M7, Higgsfield).
+    pub remote: Vec<crate::RemoteMcp>,
+    /// Asks the user before a remote tool runs; None = pre-approved.
+    pub approver: Option<crate::Approver>,
 }
 
 pub struct ChatSession {
@@ -100,6 +104,18 @@ impl ChatSession {
             timeline: &tl,
             memory: &memory,
         });
+        let mut system_prompt = system_prompt;
+        if !s.remote.is_empty() {
+            let names: Vec<&str> = s.remote.iter().map(|r| r.name.as_str()).collect();
+            system_prompt.push_str(&format!(
+                "\n\nGeneration: the user connected {} with their own subscription. \
+                 Generate only what the video needs; the user may be asked to allow each call. \
+                 When a clip, picture or sound is ready, bring it into the project with \
+                 generation_import (its https address, the prompt, the model, and the ids of \
+                 characters from memory that appear in it), then edit with it like any media.",
+                names.join(", ")
+            ));
+        }
         let mut mcp_args = s.mcp_prefix.clone();
         mcp_args.push("--project".into());
         mcp_args.push(absolute(&s.project).to_string_lossy().into_owned());
@@ -113,6 +129,8 @@ impl ChatSession {
             model: s.model.clone(),
             system_prompt,
             raw_log: s.raw_log.clone(),
+            remote: s.remote.clone(),
+            approver: s.approver.clone(),
         })
     }
 
@@ -234,6 +252,8 @@ impl ChatSession {
                 prompt: message.into(),
                 model: model.clone(),
                 character_ids: vec![],
+                source: None,
+                job: None,
             });
             project.update_media(&rec)?;
             log(&AgentEvent::Generated {

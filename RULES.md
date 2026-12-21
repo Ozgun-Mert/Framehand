@@ -7,10 +7,14 @@ file gets fixed.
 ## Scope and providers
 
 1. Framehand **edits**. It never calls outside video-, image- or audio-generation
-   services (Higgsfield, Runway, Kling and the like).
-2. Built-in generation is allowed only when the active model can do it through
-   its own CLI and plan. Results are imported into `media/` with their prompt,
-   model and character IDs recorded.
+   services (Runway, Kling and the like) itself. The one exception is
+   Higgsfield (M7), and only through the user's own subscription: Higgsfield's
+   official MCP server is given to Claude Code or Codex when the user turns it
+   on, the user signs in inside that CLI, and Framehand never sees, stores or
+   asks for a Higgsfield login or API key.
+2. Generation is allowed only through the active model's own CLI and plan, or
+   through Higgsfield as in rule 1. Results are imported into `media/` with
+   their prompt, model, source and character IDs recorded.
 3. Providers are **Anthropic and OpenAI only**. No Google or Gemini driver,
    model or dependency unless the plan's decision in section 11.4 is reopened.
 

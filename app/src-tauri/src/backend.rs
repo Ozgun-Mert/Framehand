@@ -4,7 +4,7 @@
 
 use framehand_agents::detect::{self, CliInfo};
 use framehand_agents::session::{ChatSession, ChatSetup, StopHandle};
-use framehand_agents::{AgentEvent, Cli};
+use framehand_agents::{AgentEvent, ApprovalAsk, Approver, Cli};
 use framehand_core::memory::MemoryStore;
 use framehand_core::project::Project;
 use framehand_core::{Author, Format, Rational};
@@ -30,6 +30,12 @@ pub struct Settings {
     /// Play videos from their proxies in the editor where made.
     #[serde(default = "yes")]
     pub playback_proxies: bool,
+    /// Give agents Higgsfield's MCP server (M7, the user's own subscription).
+    #[serde(default)]
+    pub higgsfield: bool,
+    /// Ask the user before each Higgsfield tool call.
+    #[serde(default = "yes")]
+    pub higgsfield_ask: bool,
 }
 
 fn auto() -> String {
@@ -75,6 +81,65 @@ pub struct Backend {
     workspaces: Mutex<HashMap<PathBuf, Arc<Mutex<Workspace>>>>,
     chats: Mutex<HashMap<String, Arc<Mutex<ChatSession>>>>,
     stops: Mutex<HashMap<String, StopHandle>>,
+    /// Remote tool calls waiting for the user's OK (M7).
+    pub approvals: Arc<Approvals>,
+}
+
+type Notify = Arc<dyn Fn(Value) + Send + Sync>;
+
+/// Remote tool calls (Higgsfield) that wait for the user to allow or deny
+/// them in the app. Each is shown with `notify` and answered by `answer`.
+#[derive(Default)]
+pub struct Approvals {
+    next: std::sync::atomic::AtomicU64,
+    waiting: Mutex<HashMap<u64, (String, std::sync::mpsc::Sender<bool>)>>,
+    notify: Mutex<Option<Notify>>,
+}
+
+impl Approvals {
+    pub fn set_notify(&self, f: impl Fn(Value) + Send + Sync + 'static) {
+        *self.notify.lock().expect("notify") = Some(Arc::new(f));
+    }
+
+    /// Ask and wait (up to 15 minutes; no answer means no).
+    pub fn ask(&self, chat: &str, video: &str, a: &ApprovalAsk) -> bool {
+        let id = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.waiting
+            .lock()
+            .expect("waiting")
+            .insert(id, (chat.to_string(), tx));
+        let notify = self.notify.lock().expect("notify").clone();
+        match notify {
+            Some(n) => n(json!({"id": id, "video": video, "server": a.server,
+                "tool": a.tool, "input": a.input})),
+            None => {
+                self.waiting.lock().expect("waiting").remove(&id);
+                return false;
+            }
+        }
+        let ok = rx
+            .recv_timeout(std::time::Duration::from_secs(15 * 60))
+            .unwrap_or(false);
+        self.waiting.lock().expect("waiting").remove(&id);
+        ok
+    }
+
+    pub fn answer(&self, id: u64, allow: bool) -> Res<()> {
+        let w = self.waiting.lock().expect("waiting");
+        let (_, tx) = w.get(&id).ok_or("that request isn't waiting any more")?;
+        let _ = tx.send(allow);
+        Ok(())
+    }
+
+    /// Say no to everything a chat is waiting on (its Stop button).
+    pub fn deny_chat(&self, chat: &str) {
+        for (c, tx) in self.waiting.lock().expect("waiting").values() {
+            if c == chat {
+                let _ = tx.send(false);
+            }
+        }
+    }
 }
 
 fn default_projects_dir() -> PathBuf {
@@ -104,6 +169,8 @@ impl Backend {
                 projects_dir: default_projects_dir(),
                 hardware: auto(),
                 playback_proxies: true,
+                higgsfield: false,
+                higgsfield_ask: true,
             });
         Self {
             settings_file,
@@ -112,6 +179,7 @@ impl Backend {
             workspaces: Mutex::new(HashMap::new()),
             chats: Mutex::new(HashMap::new()),
             stops: Mutex::new(HashMap::new()),
+            approvals: Arc::new(Approvals::default()),
         }
     }
 
@@ -129,6 +197,14 @@ impl Backend {
             return Err(format!("unknown encoder {hw}"));
         }
         self.update_settings(|s| s.hardware = hw.into())
+    }
+
+    /// Turn Higgsfield on or off for agents, and whether each call asks.
+    pub fn set_higgsfield(&self, on: bool, ask: bool) -> Res<Settings> {
+        self.update_settings(|s| {
+            s.higgsfield = on;
+            s.higgsfield_ask = ask;
+        })
     }
 
     pub fn set_playback_proxies(&self, on: bool) -> Res<Settings> {
@@ -372,11 +448,24 @@ impl Backend {
         model: Option<String>,
     ) -> Res<Arc<Mutex<ChatSession>>> {
         let key = chat_key(project, video);
+        let settings = self.settings();
+        let remote = if settings.higgsfield {
+            vec![framehand_agents::higgsfield()]
+        } else {
+            vec![]
+        };
+        let ask = settings.higgsfield_ask;
         let mut chats = self.chats.lock().expect("chats");
         if let Some(c) = chats.get(&key) {
             let same = c
                 .lock()
-                .map(|c| c.setup().cli == cli && c.setup().model == model)
+                .map(|c| {
+                    let s = c.setup();
+                    s.cli == cli
+                        && s.model == model
+                        && s.remote == remote
+                        && s.approver.is_some() == ask
+                })
                 .unwrap_or(false);
             if same {
                 return Ok(c.clone());
@@ -392,6 +481,13 @@ impl Backend {
                 cli.label()
             )
         })?;
+        let approver = ask.then(|| {
+            let approvals = self.approvals.clone();
+            let (chat, video) = (key.clone(), video.to_string());
+            Approver(Arc::new(move |a: &ApprovalAsk| {
+                approvals.ask(&chat, &video, a)
+            }))
+        });
         let session = ChatSession::new(ChatSetup {
             project: project.into(),
             video: video.into(),
@@ -406,6 +502,8 @@ impl Backend {
                     .agent_dir(video)
                     .join("raw.jsonl"),
             ),
+            remote,
+            approver,
         });
         self.stops
             .lock()
@@ -592,6 +690,7 @@ impl Backend {
     }
 
     pub fn stop(&self, project: &Path, video: &str) {
+        self.approvals.deny_chat(&chat_key(project, video));
         if let Some(h) = self
             .stops
             .lock()

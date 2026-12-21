@@ -39,7 +39,7 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         .map(|a| toml_lit(a))
         .collect::<Vec<_>>()
         .join(",");
-    vec![
+    let mut a = vec![
         "app-server".into(),
         "-c".into(),
         format!(
@@ -48,7 +48,12 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         ),
         "-c".into(),
         format!("mcp_servers.{MCP_SERVER_NAME}.args=[{list}]"),
-    ]
+    ];
+    for r in &cfg.remote {
+        a.push("-c".into());
+        a.push(format!("mcp_servers.{}.url={}", r.name, toml_lit(&r.url)));
+    }
+    a
 }
 
 impl CodexDriver {
@@ -120,6 +125,8 @@ impl CodexDriver {
             model: None,
             system_prompt: String::new(),
             raw_log: None,
+            remote: vec![],
+            approver: None,
         })?;
         d.turn_timeout = Duration::from_secs(20);
         let r = d.request("model/list", json!({}), &mut |_| {});
@@ -185,17 +192,43 @@ impl CodexDriver {
         let params = &v["params"];
         if let Some(id) = v.get("id").cloned() {
             // A request from Codex: an approval. Only Framehand's tools pass.
-            let what = format!(
-                "{method} {}",
-                params
-                    .get("command")
-                    .or(params.get("reason"))
-                    .unwrap_or(&Value::Null)
-            );
-            let approved = method.contains("mcp")
-                && params
-                    .to_string()
-                    .contains(&format!("\"{MCP_SERVER_NAME}\""));
+            let what = match (params["server"].as_str(), params["tool"].as_str()) {
+                (Some(srv), Some(tool)) => format!("{method} {srv}.{tool}"),
+                _ => format!(
+                    "{method} {}",
+                    params
+                        .get("command")
+                        .or(params.get("reason"))
+                        .unwrap_or(&Value::Null)
+                ),
+            };
+            let text = params.to_string();
+            let approved =
+                if method.contains("mcp") && text.contains(&format!("\"{MCP_SERVER_NAME}\"")) {
+                    true
+                } else if let Some(r) = self
+                    .cfg
+                    .remote
+                    .iter()
+                    .find(|r| text.contains(&format!("\"{}\"", r.name)))
+                {
+                    // A tool of a remote server the user turned on: ask them.
+                    let tool = ["tool", "toolName", "name"]
+                        .iter()
+                        .find_map(|k| params[*k].as_str())
+                        .unwrap_or("tool");
+                    let input = ["arguments", "input", "params"]
+                        .iter()
+                        .map(|k| &params[*k])
+                        .find(|v| !v.is_null())
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    self.cfg
+                        .approve(&format!("{}.{tool}", r.name), &input)
+                        .unwrap_or(false)
+                } else {
+                    false
+                };
             out.push(AgentEvent::ApprovalRequested { what, approved });
             if method.to_ascii_lowercase().contains("approval") {
                 let decision = if approved { "accept" } else { "decline" };
@@ -357,6 +390,8 @@ mod tests {
             model: None,
             system_prompt: String::new(),
             raw_log: None,
+            remote: vec![],
+            approver: None,
         });
         assert_eq!(a[0], "app-server");
         assert_eq!(

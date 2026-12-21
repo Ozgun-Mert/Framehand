@@ -91,8 +91,9 @@ pub enum AgentEvent {
         ok: bool,
         text: Option<String>,
     },
-    /// The CLI asked to do something outside Framehand's tools; Framehand
-    /// declines those (only its own tools are pre-approved).
+    /// The CLI asked to do something outside Framehand's tools. Framehand
+    /// declines those, except tools of a remote server the user turned on,
+    /// which ask the user (or run, if the user pre-approved them).
     ApprovalRequested {
         what: String,
         approved: bool,
@@ -116,6 +117,57 @@ pub enum AgentEvent {
     },
 }
 
+/// A remote MCP server that the user connected and signed in to in the CLI
+/// itself (M7: Higgsfield with the user's own subscription). Framehand only
+/// names the server; the CLI keeps the sign-in (RULES 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteMcp {
+    pub name: String,
+    pub url: String,
+}
+
+/// Higgsfield's official MCP server (plan M7).
+pub fn higgsfield() -> RemoteMcp {
+    RemoteMcp {
+        name: "higgsfield".into(),
+        url: "https://mcp.higgsfield.ai/mcp".into(),
+    }
+}
+
+/// One call to a remote server's tool that waits for the user's OK.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ApprovalAsk {
+    pub server: String,
+    pub tool: String,
+    pub input: Value,
+}
+
+/// Asks the user about a remote tool call; true means allow. `None` in
+/// [`SessionConfig`] means remote tools run without asking (pre-approved).
+#[derive(Clone)]
+pub struct Approver(pub std::sync::Arc<dyn Fn(&ApprovalAsk) -> bool + Send + Sync>);
+
+impl std::fmt::Debug for Approver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Approver")
+    }
+}
+
+/// Which remote server a CLI tool name belongs to, and the plain tool name.
+pub fn remote_tool<'a>(name: &'a str, servers: &[RemoteMcp]) -> Option<(&'a str, &'a str)> {
+    servers.iter().find_map(|s| {
+        let rest = name
+            .strip_prefix("mcp__")
+            .and_then(|r| r.strip_prefix(s.name.as_str()))
+            .and_then(|r| r.strip_prefix("__"))
+            .or_else(|| {
+                name.strip_prefix(s.name.as_str())
+                    .and_then(|r| r.strip_prefix(['.', '/']))
+            })?;
+        Some((&name[..name.len() - rest.len()], rest))
+    })
+}
+
 /// How to start a CLI session.
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
@@ -132,6 +184,30 @@ pub struct SessionConfig {
     pub system_prompt: String,
     /// Append every raw protocol line here (debugging real CLIs).
     pub raw_log: Option<PathBuf>,
+    /// Remote MCP servers the user turned on (M7). Empty by default.
+    pub remote: Vec<RemoteMcp>,
+    /// Asks the user before a remote tool runs; None = pre-approved.
+    pub approver: Option<Approver>,
+}
+
+impl SessionConfig {
+    /// Ask about a remote tool call. Tools of servers that aren't on are
+    /// always refused.
+    pub fn approve(&self, tool: &str, input: &Value) -> Option<bool> {
+        let (server, plain) = remote_tool(tool, &self.remote)?;
+        let server = server
+            .trim_start_matches("mcp__")
+            .trim_end_matches(['_', '.', '/'])
+            .to_string();
+        Some(match &self.approver {
+            None => true,
+            Some(a) => (a.0)(&ApprovalAsk {
+                server,
+                tool: plain.to_string(),
+                input: input.clone(),
+            }),
+        })
+    }
 }
 
 /// One running CLI: send a prompt, stream events until the turn ends.

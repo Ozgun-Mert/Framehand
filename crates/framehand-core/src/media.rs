@@ -55,6 +55,13 @@ pub struct Generated {
     pub model: String,
     #[serde(default)]
     pub character_ids: Vec<String>,
+    /// The service that made it, e.g. "higgsfield" (M7). None for the
+    /// model's own built-in generation or Framehand's voices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The service's id for the generation, to find it there again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

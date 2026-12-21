@@ -66,6 +66,17 @@ async fn set_hardware(b: B<'_>, hardware: String) -> Res<Settings> {
 }
 
 #[tauri::command]
+async fn set_higgsfield(b: B<'_>, on: bool, ask: bool) -> Res<Settings> {
+    b.set_higgsfield(on, ask)
+}
+
+/// The user's answer to a Higgsfield call shown with `approval-ask`.
+#[tauri::command]
+async fn answer_approval(b: B<'_>, id: u64, allow: bool) -> Res<()> {
+    b.approvals.answer(id, allow)
+}
+
+#[tauri::command]
 async fn set_playback_proxies(b: B<'_>, on: bool) -> Res<Settings> {
     b.set_playback_proxies(on)
 }
@@ -330,7 +341,12 @@ pub fn run() {
             std::fs::write(&marker, b"")?;
             app.manage(AppStatus { crashed, logs });
             let exe = std::env::current_exe()?;
-            app.manage(Arc::new(Backend::new(&config, exe)));
+            let backend = Arc::new(Backend::new(&config, exe));
+            let handle = app.handle().clone();
+            backend.approvals.set_notify(move |v| {
+                let _ = handle.emit("approval-ask", v);
+            });
+            app.manage(backend);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -338,6 +354,8 @@ pub fn run() {
             settings,
             set_hardware,
             set_playback_proxies,
+            set_higgsfield,
+            answer_approval,
             hardware_found,
             set_projects_dir,
             clis,

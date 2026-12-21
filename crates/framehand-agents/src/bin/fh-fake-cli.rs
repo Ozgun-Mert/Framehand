@@ -103,6 +103,22 @@ fn out(v: Value) {
     o.flush().unwrap();
 }
 
+/// Ask Framehand about a tool, like the real CLI does with
+/// `--permission-prompt-tool stdio`. True when allowed.
+fn ask(
+    lines: &mut impl Iterator<Item = std::io::Result<String>>,
+    tool: &str,
+    input: Value,
+) -> bool {
+    out(
+        json!({"type":"control_request","request_id":format!("req-{tool}"),"request":{"subtype":"can_use_tool","tool_name":tool,"input":input,"permission_suggestions":[]}}),
+    );
+    let reply: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap_or(Value::Null);
+    assert_eq!(reply["type"], "control_response");
+    assert_eq!(reply["response"]["request_id"], format!("req-{tool}"));
+    reply["response"]["response"]["behavior"] == "allow"
+}
+
 fn claude(args: &[String]) {
     assert!(
         !args.iter().any(|a| a == "--bare"),
@@ -134,14 +150,39 @@ fn claude(args: &[String]) {
     out(
         json!({"type":"system","subtype":"init","session_id":"fake-claude","model":model,"tools":names}),
     );
-    for (turn, line) in std::io::stdin().lock().lines().enumerate() {
-        let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
+    assert_eq!(arg("--permission-prompt-tool").as_deref(), Some("stdio"));
+    let higgsfield = cfg["mcpServers"]["higgsfield"]["url"].as_str().is_some();
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    let mut turn = 0;
+    while let Some(Ok(line)) = lines.next() {
+        turn += 1;
+        let turn = turn - 1;
+        let msg: Value = serde_json::from_str(&line).unwrap();
         let prompt = msg["message"]["content"][0]["text"]
             .as_str()
             .unwrap_or("")
             .to_string();
         if prompt.contains("crash please") {
             std::process::exit(3);
+        }
+        // Built-in tools are refused whatever the agent tries.
+        assert!(
+            !ask(&mut lines, "Bash", json!({"command": "ls"})),
+            "Bash must be refused"
+        );
+        if prompt.contains("generate") {
+            // A tool of the remote generation server: allowed only if it is
+            // turned on and the user says yes.
+            let gen = json!({"prompt": "a red fox at dawn"});
+            let ok = ask(&mut lines, "mcp__higgsfield__generate_video", gen.clone());
+            assert!(higgsfield || !ok, "a server that isn't on must be refused");
+            let text = if ok {
+                "generation allowed"
+            } else {
+                "generation refused"
+            };
+            out(json!({"type":"assistant","message":{"content":[{"type":"text","text":text}]}}));
         }
         let input = json!({"video": video, "text": title_of(&prompt), "at": 0, "duration": 25});
         out(
@@ -186,8 +227,12 @@ fn codex(args: &[String]) {
                 .collect();
         }
     }
+    let higgsfield = args
+        .iter()
+        .any(|a| a == "mcp_servers.higgsfield.url='https://mcp.higgsfield.ai/mcp'");
     let mut mcp: Option<Mcp> = None;
     let mut video = String::from("vid_missing");
+    let mut generate = false;
     let mut pending_approval: Option<u64> = None;
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
@@ -225,14 +270,25 @@ fn codex(args: &[String]) {
                     json!({"method": "item/completed", "params": {"item": {"type": "mcpToolCall", "server": "framehand", "tool": "text_add", "arguments": args,
                     "status": if ok { "completed" } else { "failed" }, "error": null, "result": {"content": [{"type": "text", "text": text}]}}}}),
                 );
+                generate = prompt.contains("generate");
                 // Ask to run a shell command: Framehand must decline it.
                 pending_approval = Some(900);
                 out(
                     json!({"id": 900, "method": "item/commandExecution/requestApproval", "params": {"command": "rm -rf /", "reason": "cleanup"}}),
                 );
             }
+            None if v["id"] == json!(900) && generate && pending_approval.is_some() => {
+                assert_eq!(v["result"]["decision"], "decline");
+                generate = false;
+                out(
+                    json!({"id": 900, "method": "item/mcpToolCall/requestApproval", "params": {"server": "higgsfield", "tool": "generate_video", "arguments": {"prompt": "a red fox at dawn"}}}),
+                );
+            }
             None if v["id"] == json!(900) && pending_approval.take().is_some() => {
                 let decision = v["result"]["decision"].as_str().unwrap_or("?").to_string();
+                if !higgsfield {
+                    assert_eq!(decision, "decline");
+                }
                 out(
                     json!({"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": format!("Title added; shell request was {decision}.")}}}),
                 );

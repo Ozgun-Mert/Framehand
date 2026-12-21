@@ -4,13 +4,13 @@
 
 ## 1. One-line idea
 
-A desktop video editor (DaVinci Resolve-style) that is built to be driven by LLM agents (Claude and OpenAI models). The agent doesn't use outside video-generation services (Higgsfield etc.). It **edits**: it builds a structured timeline from footage, code-drawn graphics, images, voice and music. If the model itself can generate images or video clips inside its own plan, it may use that too, and the results become normal media on the timeline. Framehand renders that timeline the same way every time. Consistency comes from stored project memory: characters, style kit, editing style and story facts.
+A desktop video editor (DaVinci Resolve-style) that is built to be driven by LLM agents (Claude and OpenAI models). The agent doesn't use outside video-generation services, with one exception decided on 2026-12-21: Higgsfield, through the user's own Higgsfield subscription (M7). It **edits**: it builds a structured timeline from footage, code-drawn graphics, images, voice and music. If the model itself can generate images or video clips inside its own plan, it may use that too, and the results become normal media on the timeline. Framehand renders that timeline the same way every time. Consistency comes from stored project memory: characters, style kit, editing style and story facts.
 
 ## 2. Decisions so far
 
 | Topic | Decision |
 |---|---|
-| Core idea | LLMs (Claude and OpenAI models) create videos by editing/composing. **No outside video-generation services** (Higgsfield, Runway, Kling…). **Allowed:** if a model can itself make images/video/audio through its own CLI and plan, the agent may use that built-in generation, counted against your plan |
+| Core idea | LLMs (Claude and OpenAI models) create videos by editing/composing. **No outside video-generation services** (Runway, Kling…). **Allowed:** if a model can itself make images/video/audio through its own CLI and plan, the agent may use that built-in generation, counted against your plan. **Exception (2026-12-21):** Higgsfield, only with the user's own subscription, through Higgsfield's official MCP server connected to Claude Code or Codex; no API keys, Framehand never sees the Higgsfield login (M7) |
 | Video types | All four: edit real footage, motion graphics/explainers, story videos with characters, short-form social |
 | Platform | Desktop app |
 | Stack | **Tauri 2 + Rust core** (web UI inside Tauri) |
@@ -155,7 +155,9 @@ Write tools (each = one undo step):
 | **M3** harness + memory | Memory service, characters (SVG rigs), style kit, recipes, rule checks, deep check, STT (whisper), TTS, music + ducking | Two episodes made in two chats look/sound consistent |
 | **M4** app shell | Tauri app: home (projects/videos), chat screen, drivers for 2 CLIs (Claude Code and Codex), model picker, live agent log, checkpoints | You make a video from the chat screen only |
 | **M5** manual editor | Timeline UI with trim tools, text/captions/keyframes, audio tools, color & effects, export presets | You can finish/fix any agent video by hand |
-| **M6** polish | Performance (proxies, caching, hardware encode), OTIO export, templates, crash safety/autosave | Daily-usable |
+| **M6** polish | Performance (proxies, caching, hardware encode picked automatically: NVENC, AMF or Quick Sync with a test encode, CPU fallback, manual override), OTIO export, templates, crash safety/autosave, an installer with FFmpeg and Kokoro included, agents limited to Framehand's tools, checksum-checked downloads, security review | Daily-usable |
+| **M7** generation | Higgsfield with the user's own subscription: Higgsfield's MCP server (`https://mcp.higgsfield.ai/mcp`) given to Claude Code or Codex when turned on in Settings, the user signs in once inside the CLI, each call can ask the user in the app first, `generation_import` brings results into `media/` with prompt, model, source and character ids | An agent makes a clip with Higgsfield and edits it into a video |
+| **M8** creator tools | Voice prompts in the chat (whisper), auto vertical 9:16 crop that follows the person, platform export presets (YouTube, TikTok, Instagram: size, length, loudness), search footage by what's said (transcripts) for B-roll | A wide talk clip becomes a captioned vertical short from one spoken request |
 
 ## 9. Proposed tech choices (inside Tauri + Rust)
 
