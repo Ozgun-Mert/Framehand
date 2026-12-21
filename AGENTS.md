@@ -12,7 +12,7 @@ a React + TypeScript web UI.
 
 Read these first:
 
-- `plan/PLAN.md`: the full plan, decisions, milestones (M0 to M6) and legal notes.
+- `plan/PLAN.md`: the full plan, decisions, milestones (M0 to M8) and legal notes.
 - `RULES.md`: hard rules. Follow them over anything else here.
 
 ## Layout
