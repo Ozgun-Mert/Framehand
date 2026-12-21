@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
 
+env:
+  # Line tables are enough for backtraces, and keep the debug builds small
+  # enough for the runners' disks.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   rust:
     name: Rust (${{ matrix.os }})
@@ -110,6 +115,9 @@ jobs:
       - name: Linux packages
         if: runner.os == 'Linux'
         run: |
+          # Room for two cargo workspaces' builds.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             librsvg2-dev libxdo-dev libssl-dev ffmpeg mesa-vulkan-drivers
