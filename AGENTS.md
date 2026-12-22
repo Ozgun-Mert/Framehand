@@ -78,10 +78,11 @@ Key ideas in the code:
   built-in tools are blocked (`--disallowedTools`) and Codex asks before any
   command, which the driver declines. Keep it that way.
 - Higgsfield (M7) is the only outside generation service, and only through
-  the user's own subscription: its MCP server is handed to the CLI when the
-  user turns it on, the CLI keeps the sign-in, and each call goes through
-  `SessionConfig::approve` (asks the user in the app unless they turned that
-  off). `generation_import` downloads results from public https addresses only.
+  the user's own subscription: its MCP server is handed to the CLI only once
+  the user picks a mode in Settings (until then agents make videos with
+  Framehand's own tools), the CLI keeps the sign-in, and each call goes
+  through `SessionConfig::approve` (asks the user in the app in "ask" mode,
+  runs in "auto" mode). `generation_import` downloads results from public https addresses only.
 - Tool arguments never reach paths outside the project: ids are checked
   before they become paths, and only media files are imported.
 - Tests that need FFmpeg or a GPU adapter skip with a message when those are

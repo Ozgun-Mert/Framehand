@@ -226,13 +226,16 @@ you sign in once inside Claude Code or Codex, and they keep the sign-in.
    codex mcp login higgsfield
    ```
 
-2. In Framehand, Settings > Generation: tick "Let agents use Higgsfield".
-   "Ask me before each generation" is on by default: each Higgsfield call
-   shows its prompt in the chat with Allow and Deny, because each one spends
-   your Higgsfield credits. Stop answers Deny to anything still waiting.
+2. In Framehand, Settings > Generation, pick a mode:
+   - **Ask me before each generation:** each Higgsfield call shows its prompt
+     in the chat with Allow and Deny, because each one spends your Higgsfield
+     credits. Stop answers Deny to anything still waiting.
+   - **Generate without asking:** the agent uses Higgsfield whenever it needs to.
+   - **Off**, or no mode picked yet: agents don't get Higgsfield at all and make
+     every video with Framehand's own tools.
 3. Ask the agent for a clip. When it's ready, the agent brings it into the
    project with `generation_import`; it shows up in the media bin with its
    prompt, model and the characters in it, tagged "generated".
 
 Claude Code's and Codex's own tools stay off, so Higgsfield is the only
-outside service an agent can reach, and only while it's turned on.
+outside service an agent can reach, and only once you've picked a mode.

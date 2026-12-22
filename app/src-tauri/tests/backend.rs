@@ -174,8 +174,13 @@ fn approvals_wait_for_the_user() {
     use std::sync::{mpsc, Arc};
     let tmp = tempfile::tempdir().unwrap();
     let b = Arc::new(backend(tmp.path()));
-    let s = b.set_higgsfield(true, true).unwrap();
-    assert!(s.higgsfield && s.higgsfield_ask);
+    // Not chosen yet: agents get no Higgsfield.
+    assert!(!b.settings().higgsfield_on());
+    assert!(b.set_higgsfield_mode("maybe").is_err());
+    assert!(b.set_higgsfield_mode("auto").unwrap().higgsfield_on());
+    assert!(!b.set_higgsfield_mode("off").unwrap().higgsfield_on());
+    let s = b.set_higgsfield_mode("ask").unwrap();
+    assert!(s.higgsfield_on() && s.higgsfield_mode == "ask");
     let (tx, rx) = mpsc::channel();
     b.approvals.set_notify(move |v| tx.send(v).unwrap());
     let ask = ApprovalAsk {

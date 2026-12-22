@@ -66,8 +66,8 @@ async fn set_hardware(b: B<'_>, hardware: String) -> Res<Settings> {
 }
 
 #[tauri::command]
-async fn set_higgsfield(b: B<'_>, on: bool, ask: bool) -> Res<Settings> {
-    b.set_higgsfield(on, ask)
+async fn set_higgsfield_mode(b: B<'_>, mode: String) -> Res<Settings> {
+    b.set_higgsfield_mode(&mode)
 }
 
 /// The user's answer to a Higgsfield call shown with `approval-ask`.
@@ -354,7 +354,7 @@ pub fn run() {
             settings,
             set_hardware,
             set_playback_proxies,
-            set_higgsfield,
+            set_higgsfield_mode,
             answer_approval,
             hardware_found,
             set_projects_dir,
