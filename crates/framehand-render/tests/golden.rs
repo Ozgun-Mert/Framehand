@@ -204,6 +204,7 @@ fn preview_matches_export() {
         range: None,
         short_side: None,
         hardware: Default::default(),
+        loudness: None,
     };
     let report = export(
         &mut comp,
@@ -292,6 +293,7 @@ fn h264_export_plays() {
         range: Some(framehand_core::Range::new(30, 40)),
         short_side: None,
         hardware: Default::default(),
+        loudness: None,
     };
     let r = export(
         &mut comp,

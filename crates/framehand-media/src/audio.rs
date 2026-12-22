@@ -327,3 +327,87 @@ mod envelope_tests {
         assert!(e.ends_with("1.000000))))"), "{e}");
     }
 }
+
+/// What a loudness pass measured and did (EBU R128).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Normalized {
+    /// Integrated loudness before, in LUFS.
+    pub before: f64,
+    /// The target it was brought to, in LUFS.
+    pub target: f64,
+}
+
+fn loudnorm_json(stderr: &str) -> Option<serde_json::Value> {
+    let start = stderr.rfind('{')?;
+    let end = stderr[start..].find('}')? + start + 1;
+    serde_json::from_str(&stderr[start..end]).ok()
+}
+
+/// Bring a WAV file to `target` LUFS integrated with peaks under
+/// `true_peak` dBTP, in place (two-pass loudnorm, linear when possible, so
+/// the mix's own dynamics stay). Silence is left alone (returns None).
+pub fn normalize_loudness(
+    sc: &Sidecar,
+    path: &Path,
+    target: f64,
+    true_peak: f64,
+    sample_rate: u32,
+) -> MediaResult<Option<Normalized>> {
+    let filter = format!("loudnorm=I={target}:TP={true_peak}:LRA=11:print_format=json");
+    let out = sc
+        .command(&sc.ffmpeg)
+        .args(["-hide_banner", "-nostats", "-i"])
+        .arg(path)
+        .args(["-af", &filter, "-f", "null", "-"])
+        .output()?;
+    if !out.status.success() {
+        return Err(MediaError::Tool {
+            tool: "ffmpeg",
+            stderr: String::from_utf8_lossy(&out.stderr).into(),
+        });
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let m =
+        loudnorm_json(&stderr).ok_or_else(|| MediaError::Invalid("no loudness reading".into()))?;
+    let num = |k: &str| m[k].as_str().and_then(|v| v.trim().parse::<f64>().ok());
+    let (Some(i), Some(tp), Some(lra), Some(thresh), Some(offset)) = (
+        num("input_i"),
+        num("input_tp"),
+        num("input_lra"),
+        num("input_thresh"),
+        num("target_offset"),
+    ) else {
+        // -inf: nothing but silence.
+        return Ok(None);
+    };
+    if !i.is_finite() || i < -70.0 {
+        return Ok(None);
+    }
+    let filter = format!(
+        "loudnorm=I={target}:TP={true_peak}:LRA=11:measured_I={i}:measured_TP={tp}:measured_LRA={lra}:measured_thresh={thresh}:offset={offset}:linear=true"
+    );
+    let tmp = path.with_extension("norm.wav");
+    let out = sc
+        .command(&sc.ffmpeg)
+        .args(["-hide_banner", "-nostats", "-y", "-i"])
+        .arg(path)
+        .args([
+            "-af",
+            &filter,
+            "-ar",
+            &sample_rate.to_string(),
+            "-c:a",
+            "pcm_s16le",
+        ])
+        .arg(&tmp)
+        .output()?;
+    if !out.status.success() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(MediaError::Tool {
+            tool: "ffmpeg",
+            stderr: String::from_utf8_lossy(&out.stderr).into(),
+        });
+    }
+    std::fs::rename(&tmp, path)?;
+    Ok(Some(Normalized { before: i, target }))
+}

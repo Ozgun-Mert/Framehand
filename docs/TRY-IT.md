@@ -239,3 +239,23 @@ you sign in once inside Claude Code or Codex, and they keep the sign-in.
 
 Claude Code's and Codex's own tools stay off, so Higgsfield is the only
 outside service an agent can reach, and only once you've picked a mode.
+
+## 9. Creator tools (M8)
+
+- **Speak instead of typing:** "Speak" in the chat records you; press "Stop
+  talking" and the words appear in the message box for you to check before
+  sending. It uses whisper on your PC (the first time downloads the speech
+  model, about 150 MB). Windows asks once whether Framehand may use the
+  microphone.
+- **Vertical copy:** in the editor of a wide video, "Vertical copy" makes a new
+  1080x1920 video whose footage follows the person on screen. It finds people
+  by skin colour and movement, so it works best with one person in view;
+  check it and move titles where needed. Agents use `reframe_vertical`.
+- **Platform presets:** Export has YouTube 1080p and 4K, YouTube Shorts,
+  TikTok, Instagram Reels, feed (4:5) and Story. Each sets the size, brings the
+  sound to -14 LUFS, and warns when the video is longer than the platform
+  takes (limits checked December 2026) or the wrong shape.
+- **Find what's said:** the search box in the media bin finds the places in
+  your clips where words are said, for picking B-roll. Clips are transcribed
+  the first time you search. Put a phrase in quotes to find it exactly.
+  Agents use `footage_search`.

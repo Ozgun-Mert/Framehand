@@ -216,3 +216,67 @@ fn lossless_round_trip_is_exact() {
         assert_eq!(&r.frame(i as i64).unwrap().data, f);
     }
 }
+
+/// M8 platform presets: a quiet mix is brought to -14 LUFS; silence is left.
+#[test]
+fn loudness_is_brought_to_the_platform_level() {
+    let Ok(sc) = Sidecar::locate() else {
+        eprintln!("ffmpeg not found; skipping");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("quiet.wav");
+    let ok = sc
+        .command(&sc.ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=6:sample_rate=48000,volume=0.03",
+            "-ac",
+            "2",
+            "-c:a",
+            "pcm_s16le",
+        ])
+        .arg(&wav)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    let before = loudness(&sc, &wav).unwrap().integrated_lufs;
+    assert!(before < -25.0, "{before}");
+    let n = normalize_loudness(&sc, &wav, -14.0, -1.0, 48_000)
+        .unwrap()
+        .unwrap();
+    assert!((n.before - before).abs() < 1.5, "{n:?} vs {before}");
+    let after = loudness(&sc, &wav).unwrap();
+    assert!((after.integrated_lufs + 14.0).abs() < 1.0, "{after:?}");
+    assert!(after.true_peak_db <= -0.5, "{after:?}");
+
+    let silent = dir.path().join("silent.wav");
+    sc.command(&sc.ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo",
+            "-t",
+            "3",
+            "-c:a",
+            "pcm_s16le",
+        ])
+        .arg(&silent)
+        .status()
+        .unwrap();
+    assert!(normalize_loudness(&sc, &silent, -14.0, -1.0, 48_000)
+        .unwrap()
+        .is_none());
+}

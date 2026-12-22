@@ -222,6 +222,12 @@ impl Workspace {
         let mut t = String::from("export presets (render_export preset):");
         for p in framehand_render::named_presets() {
             t.push_str(&format!("\n{} {}", p.id, p.label));
+            if let Some(m) = p.max_secs {
+                t.push_str(&format!(", up to {}", fmt_secs(m as f64)));
+            }
+            if let Some(l) = p.loudness {
+                t.push_str(&format!(", sound at {l:.0} LUFS"));
+            }
         }
         let sc = self.sidecar()?;
         let cards = framehand_media::working_hardware(&sc);

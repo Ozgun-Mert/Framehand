@@ -45,6 +45,7 @@ export const api = {
   setPlaybackProxies: (on: boolean) => invoke<Settings>("set_playback_proxies", { on }),
   setHiggsfieldMode: (mode: string) => invoke<Settings>("set_higgsfield_mode", { mode }),
   answerApproval: (id: number, allow: boolean) => invoke<void>("answer_approval", { id, allow }),
+  voiceToText: (project: string, audio: string, ext: string) => invoke<string>("voice_to_text", { project, audio, ext }),
   hardwareFound: () => invoke<string[]>("hardware_found"),
   setProjectsDir: (dir: string) => invoke<Settings>("set_projects_dir", { dir }),
   clis: () => invoke<CliInfo[]>("clis"),

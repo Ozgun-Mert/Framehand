@@ -205,6 +205,7 @@ fn effects_look_the_same_in_export() {
         range: None,
         short_side: None,
         hardware: Default::default(),
+        loudness: None,
     };
     export(
         &mut s.comp,

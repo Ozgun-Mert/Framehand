@@ -69,6 +69,41 @@ export default function Chat({ project, video, go, docked }: { project: string; 
   const [showSummary, setShowSummary] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
   const [asks, setAsks] = useState<ApprovalAsk[]>([]);
+  const [voice, setVoice] = useState<"" | "listening" | "writing">("");
+  const recorder = useRef<MediaRecorder | null>(null);
+
+  // Voice prompts (M8): record, turn into text with whisper, and put the
+  // words in the message box to check before sending.
+  const toggleVoice = async () => {
+    if (voice === "listening") { recorder.current?.stop(); return; }
+    if (voice) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const type = ["audio/webm", "audio/ogg", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+      const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setVoice("writing");
+        try {
+          const blob = new Blob(chunks, { type: rec.mimeType });
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          let bin = "";
+          for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          const ext = rec.mimeType.includes("ogg") ? "ogg" : rec.mimeType.includes("mp4") ? "m4a" : "webm";
+          const words = await api.voiceToText(project, btoa(bin), ext);
+          setText((t) => (t.trim() ? t.trimEnd() + " " : "") + words);
+        } catch (e) { setError(errText(e)); }
+        setVoice("");
+      };
+      recorder.current = rec;
+      rec.start();
+      setVoice("listening");
+    } catch (e) {
+      setError("The microphone isn't available: " + errText(e));
+    }
+  };
 
   useEffect(() => {
     api.chatHistory(project, video).then((h) => {
@@ -190,6 +225,10 @@ export default function Chat({ project, video, go, docked }: { project: string; 
               <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} /> Deep check
             </label>
             <span className="spacer" />
+            <button onClick={toggleVoice} disabled={voice === "writing"}
+              title="Speak your message. The words go in the box for you to check. The first time downloads the speech model.">
+              {voice === "listening" ? "Stop talking" : voice === "writing" ? "Writing…" : "Speak"}
+            </button>
             {busy ? <button className="danger" onClick={() => api.chatStop(project, video)}>Stop</button>
               : <button className="primary" disabled={!text.trim()} onClick={send}>Send</button>}
           </div>

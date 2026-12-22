@@ -138,6 +138,18 @@ export default function Editor({ project, video, go }: { project: string; video:
                 if (e.key === "Escape") setSaveAs(null);
                 if (e.key === "Enter" && saveAs.trim()) { await tool("template_save", { name: saveAs.trim() }); setSaveAs(null); loadTemplates(); }
               }} />}
+        {tl.format.width > tl.format.height && (
+          <button title="A 9:16 copy for Shorts, Reels and TikTok whose footage follows the person on screen"
+            onClick={async () => {
+              setError(""); setNote("Following the person in each clip…");
+              try {
+                const t = await api.tool(project, "reframe_vertical", { video });
+                const id = t.split(/\s+/).find((w) => w.startsWith("vid_") && w !== video);
+                setNote(t);
+                if (id) go({ page: "editor", project, video: id });
+              } catch (e) { setError(errText(e)); setNote(""); }
+            }}>Vertical copy</button>
+        )}
         <button className={chat ? "on" : ""} onClick={() => setChat(!chat)}>Agent</button>
       </div>
       <div className="ed-main">

@@ -749,7 +749,7 @@ impl Workspace {
     }
 
     /// Transcribe a media item with whisper; cached in `cache/analysis/`.
-    fn transcript_of(
+    pub(crate) fn transcript_of(
         &mut self,
         rec: &MediaRecord,
         language: Option<&str>,
@@ -773,7 +773,7 @@ impl Workspace {
         Ok(t)
     }
 
-    fn transcribe_file(
+    pub(crate) fn transcribe_file(
         &mut self,
         path: &Path,
         range: Option<(f64, f64)>,

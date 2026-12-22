@@ -41,7 +41,26 @@ export default function MediaBin(p: Props) {
   const [license, setLicense] = useState("own");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<{ media: string; start: number; end: number; text: string }[] | null>(null);
+  const [foundNote, setFoundNote] = useState("");
   const m = p.media.find((x) => x.id === sel) ?? null;
+
+  // Search what's said in the clips (M8). Untranscribed clips are
+  // transcribed on the first search, which takes a while.
+  const search = async () => {
+    if (!query.trim()) { setFound(null); return; }
+    setBusy("Searching what's said…");
+    try {
+      const t = await api.tool(p.project, "footage_search", { query, transcribe: true, limit: 50 });
+      const hits = t.split("\n").map((l) => /^(med_\S+) ([\d.]+)-([\d.]+) "(.*)"$/.exec(l))
+        .filter((x): x is RegExpExecArray => !!x)
+        .map((x) => ({ media: x[1], start: Number(x[2]), end: Number(x[3]), text: x[4] }));
+      setFound(hits);
+      setFoundNote(hits.length ? "" : t.split("\n")[0]);
+    } catch (e) { setError(errText(e)); }
+    setBusy("");
+  };
 
   const importFiles = async () => {
     setError("");
@@ -63,6 +82,23 @@ export default function MediaBin(p: Props) {
         <input title="Recorded with each file you import (RULES 16)" placeholder="license" value={license}
           onChange={(e) => setLicense(e.target.value)} style={{ width: 90 }} />
       </div>
+      <div className="row">
+        <input placeholder="Find what's said…" value={query} onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") search(); if (e.key === "Escape") { setQuery(""); setFound(null); } }} />
+      </div>
+      {found && (
+        <ul className="bin-list">
+          {found.map((h, i) => (
+            <li key={i} className={h.media === sel ? "on" : ""} onClick={() => setSel(h.media)}>
+              <div>
+                <div className="name">{p.media.find((x) => x.id === h.media)?.name ?? h.media} · {secsLabel(h.start)}</div>
+                <div className="muted small">"{h.text}"</div>
+              </div>
+            </li>
+          ))}
+          {found.length === 0 && <li className="muted small">{foundNote}</li>}
+        </ul>
+      )}
       {busy && <p className="muted small">{busy}</p>}
       {error && <p className="error small">{error}</p>}
       <ul className="bin-list">

@@ -25,6 +25,10 @@ pub struct ExportOptions {
     /// CPU or a graphics card's encoder for H.264/H.265 (default: automatic).
     #[serde(default)]
     pub hardware: framehand_media::Hardware,
+    /// Bring the sound to this many LUFS (true peak -1 dBTP); None keeps
+    /// the mix as it is.
+    #[serde(default)]
+    pub loudness: Option<f64>,
 }
 
 impl Default for ExportOptions {
@@ -34,6 +38,7 @@ impl Default for ExportOptions {
             range: None,
             short_side: None,
             hardware: Default::default(),
+            loudness: None,
         }
     }
 }
@@ -60,6 +65,10 @@ pub struct NamedPreset {
     pub short_side: Option<u32>,
     /// The frame shape it's meant for, if any ("vertical").
     pub shape: Option<&'static str>,
+    /// Longest video the platform takes, in seconds (M8, checked Dec 2026).
+    pub max_secs: Option<u32>,
+    /// Loudness the sound is brought to, in LUFS (M8).
+    pub loudness: Option<f64>,
 }
 
 /// Export presets (plan 10.1: YouTube, Shorts/Reels/TikTok, H.264/H.265).
@@ -70,21 +79,57 @@ pub fn named_presets() -> Vec<NamedPreset> {
         preset,
         short_side,
         shape,
+        max_secs: None,
+        loudness: None,
+    };
+    // Platforms (M8): size, longest upload and -14 LUFS, where YouTube
+    // normalizes and the others play well. Limits checked December 2026.
+    let platform = |id, label, short_side, shape, max_secs| NamedPreset {
+        id,
+        label,
+        preset: Preset::H264,
+        short_side: Some(short_side),
+        shape: Some(shape),
+        max_secs: Some(max_secs),
+        loudness: Some(-14.0),
     };
     vec![
-        p(
+        platform(
             "youtube_1080p",
-            "YouTube 1080p (H.264)",
-            Preset::H264,
-            Some(1080),
-            Some("landscape"),
+            "YouTube 1080p",
+            1080,
+            "landscape",
+            12 * 3600,
         ),
-        p(
-            "youtube_4k",
-            "YouTube 4K (H.264)",
-            Preset::H264,
-            Some(2160),
-            Some("landscape"),
+        platform("youtube_4k", "YouTube 4K", 2160, "landscape", 12 * 3600),
+        platform(
+            "youtube_shorts",
+            "YouTube Shorts 1080x1920",
+            1080,
+            "vertical",
+            180,
+        ),
+        platform("tiktok", "TikTok 1080x1920", 1080, "vertical", 3600),
+        platform(
+            "instagram_reels",
+            "Instagram Reels 1080x1920",
+            1080,
+            "vertical",
+            1200,
+        ),
+        platform(
+            "instagram_feed",
+            "Instagram feed 1080x1350 (4:5)",
+            1080,
+            "portrait",
+            3600,
+        ),
+        platform(
+            "instagram_story",
+            "Instagram Story 1080x1920",
+            1080,
+            "vertical",
+            60,
         ),
         p(
             "shorts",
@@ -125,8 +170,25 @@ pub fn named_presets() -> Vec<NamedPreset> {
     ]
 }
 
+/// The shape of a frame: "vertical" (9:16 and taller than 4:5), "portrait"
+/// (about 4:5), "square" or "landscape".
+pub fn frame_shape(w: u32, h: u32) -> &'static str {
+    let r = w as f64 / h as f64;
+    if r > 1.05 {
+        "landscape"
+    } else if r > 0.95 {
+        "square"
+    } else if r > 0.7 {
+        "portrait"
+    } else {
+        "vertical"
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExportReport {
+    /// Loudness before the platform's level was applied, in LUFS.
+    pub loudness_before: Option<f64>,
     pub path: PathBuf,
     pub frames: u64,
     pub seconds: f64,
@@ -248,6 +310,17 @@ pub fn export(
         tl.format.sample_rate,
         &tmp_audio,
     )?;
+    let loudness_before = match opts.loudness {
+        Some(target) => framehand_media::normalize_loudness(
+            sc,
+            &tmp_audio,
+            target,
+            -1.0,
+            tl.format.sample_rate,
+        )?
+        .map(|n| n.before),
+        None => None,
+    };
 
     let size = output_size((tl.format.width, tl.format.height), opts.short_side);
     // Encode under a temporary name and rename at the end, so a crash or a
@@ -291,6 +364,7 @@ pub fn export(
     };
     let seconds = started.elapsed().as_secs_f64();
     Ok(ExportReport {
+        loudness_before,
         path: out.to_path_buf(),
         frames: range.duration as u64,
         seconds,

@@ -6,7 +6,9 @@ mod m3;
 mod m5;
 mod m6;
 mod m7;
+mod m8;
 pub use m7::check_url;
+pub use m8::{crop_path, search_transcript, subject_x, Hit};
 pub mod specs;
 pub mod timearg;
 mod validate;
@@ -99,6 +101,20 @@ fn s<'a>(args: &'a Value, key: &str) -> ToolResult<&'a str> {
 
 fn opt_s<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     arg(args, key).and_then(Value::as_str)
+}
+
+/// "45s", "3 min", "1h 20 min".
+fn fmt_secs(secs: f64) -> String {
+    let s = secs.round() as u64;
+    if s < 120 {
+        format!("{s}s")
+    } else if s < 3600 {
+        format!("{} min", (s + 30) / 60)
+    } else if s.is_multiple_of(3600) {
+        format!("{}h", s / 3600)
+    } else {
+        format!("{}h {} min", s / 3600, (s % 3600 + 30) / 60)
+    }
 }
 
 fn b(args: &Value, key: &str) -> bool {
@@ -558,6 +574,8 @@ impl Workspace {
             "adjustment_add" => self.adjustment_add(args),
             "lut_import" => self.lut_import(args),
             "generation_import" => self.generation_import(args),
+            "footage_search" => self.footage_search(args),
+            "reframe_vertical" => self.reframe_vertical(args),
             "track_set" => self.track_set(args),
             "export_presets" => self.export_presets(),
             "export_otio" => self.export_otio(args),
@@ -1355,6 +1373,41 @@ impl Workspace {
         if tl.duration() == 0 {
             return bad("the video is empty");
         }
+        // Platform presets bring the sound to their level; `loudness` (LUFS)
+        // overrides it and `loudness: false` keeps the mix as it is.
+        let loudness = match arg(args, "loudness") {
+            Some(Value::Bool(false)) => None,
+            Some(v) => Some(
+                v.as_f64()
+                    .filter(|l| (-40.0..=-5.0).contains(l))
+                    .ok_or_else(|| {
+                        ToolError::BadArgs("loudness: LUFS between -40 and -5, or false".into())
+                    })?,
+            ),
+            None => named.loudness,
+        };
+        let mut notes = Vec::new();
+        let shape = framehand_render::frame_shape(tl.format.width, tl.format.height);
+        if let Some(want) = named.shape.filter(|w| *w != shape) {
+            notes.push(format!(
+                "note: {} is made for a {want} video and this one is {shape}{}",
+                named.label,
+                if want == "vertical" {
+                    "; reframe_vertical makes a vertical copy"
+                } else {
+                    ""
+                }
+            ));
+        }
+        let secs = tl.format.fps.frames_to_secs(tl.duration());
+        if let Some(max) = named.max_secs.filter(|m| secs > *m as f64) {
+            notes.push(format!(
+                "note: {} takes up to {}; this video is {}",
+                named.label,
+                fmt_secs(max as f64),
+                fmt_secs(secs)
+            ));
+        }
         let sc = self.sidecar()?;
         let root = self.project.root().to_path_buf();
         let out = self.project.renders_dir(&video).join(format!(
@@ -1370,28 +1423,37 @@ impl Workspace {
             let mut src = MediaSource::for_project(&project, sc.clone(), Mode::Export)
                 .map_err(|e| e.to_string())?
                 .with_memory(&memory);
-            let opts = framehand_render::ExportOptions { preset, range: None, short_side, hardware };
+            let opts = framehand_render::ExportOptions { preset, range: None, short_side, hardware, loudness };
             let r = framehand_render::export(&mut comp, &tl, &mut src, &sc, &out2, &opts, &mut |d, t| {
                 p.set(d as f32 / t.max(1) as f32, format!("frame {d}/{t}"));
                 !p.cancelled()
             })
             .map_err(|e| e.to_string())?;
-            Ok(json!({"path": r.path, "frames": r.frames, "seconds": r.seconds, "codec": r.codec, "render_fps": r.render_fps}))
+            Ok(json!({"path": r.path, "frames": r.frames, "seconds": r.seconds, "codec": r.codec, "render_fps": r.render_fps, "loudness_before": r.loudness_before}))
         });
+        let notes = if notes.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", notes.join("\n"))
+        };
         if b(args, "wait") {
             return match self.jobs.wait(&id) {
                 Some(JobStatus::Done { result }) => Ok(Output::text(format!(
-                    "exported {} ({} frames in {:.1}s)",
+                    "exported {} ({} frames in {:.1}s){}{notes}",
                     result["path"].as_str().unwrap_or_default(),
                     result["frames"],
-                    result["seconds"].as_f64().unwrap_or(0.0)
+                    result["seconds"].as_f64().unwrap_or(0.0),
+                    match (result["loudness_before"].as_f64(), loudness) {
+                        (Some(b), Some(t)) => format!(", sound {b:.1} -> {t:.0} LUFS"),
+                        _ => String::new(),
+                    }
                 ))),
                 Some(JobStatus::Failed { error }) => bad(format!("export failed: {error}")),
                 other => bad(format!("export ended: {other:?}")),
             };
         }
         Ok(Output::text(format!(
-            "export started as {id}; poll jobs_status. Output: {}",
+            "export started as {id}; poll jobs_status. Output: {}{notes}",
             out.display()
         )))
     }
