@@ -4,7 +4,7 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 export type CliName = "claude" | "codex";
 
-export interface Settings { projects_dir: string; hardware: string; playback_proxies: boolean; higgsfield: boolean; higgsfield_ask: boolean }
+export interface Settings { projects_dir: string; hardware: string; playback_proxies: boolean; higgsfield_mode: "" | "off" | "ask" | "auto" }
 
 /** A Higgsfield call waiting for the user's OK (M7). */
 export interface ApprovalAsk { id: number; video: string; server: string; tool: string; input: unknown }
@@ -43,7 +43,7 @@ export const api = {
   appStatus: () => invoke<{ crashed_last_time: boolean; logs: string }>("app_status"),
   setHardware: (hardware: string) => invoke<Settings>("set_hardware", { hardware }),
   setPlaybackProxies: (on: boolean) => invoke<Settings>("set_playback_proxies", { on }),
-  setHiggsfield: (on: boolean, ask: boolean) => invoke<Settings>("set_higgsfield", { on, ask }),
+  setHiggsfieldMode: (mode: string) => invoke<Settings>("set_higgsfield_mode", { mode }),
   answerApproval: (id: number, allow: boolean) => invoke<void>("answer_approval", { id, allow }),
   voiceToText: (project: string, audio: string, ext: string) => invoke<string>("voice_to_text", { project, audio, ext }),
   hardwareFound: () => invoke<string[]>("hardware_found"),

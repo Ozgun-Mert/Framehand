@@ -74,16 +74,20 @@ export default function SettingsView() {
         <p className="muted">Agents can make clips and pictures with Higgsfield, using your own Higgsfield
           subscription. Framehand never sees your Higgsfield login: you sign in once inside Claude Code or Codex.
           See docs/TRY-IT.md, section 8.</p>
-        <label className="check">
-          <input type="checkbox" checked={s?.higgsfield ?? false}
-            onChange={async (e) => setS(await api.setHiggsfield(e.target.checked, s?.higgsfield_ask ?? true))} />
-          Let agents use Higgsfield
+        <label className="field">
+          <span>Mode</span>
+          <select value={s?.higgsfield_mode || ""} onChange={async (e) => setS(await api.setHiggsfieldMode(e.target.value))}>
+            {!s?.higgsfield_mode && <option value="">Not chosen (agents don't use Higgsfield)</option>}
+            <option value="off">Off (agents make videos with Framehand's own tools)</option>
+            <option value="ask">Ask me before each generation</option>
+            <option value="auto">Generate without asking</option>
+          </select>
         </label>
-        <label className="check">
-          <input type="checkbox" checked={s?.higgsfield_ask ?? true} disabled={!s?.higgsfield}
-            onChange={async (e) => setS(await api.setHiggsfield(s?.higgsfield ?? false, e.target.checked))} />
-          Ask me before each generation (each one spends your Higgsfield credits)
-        </label>
+        <p className="muted small">
+          {s?.higgsfield_mode === "auto" ? "Agents generate without asking, and each generation spends your Higgsfield credits."
+            : s?.higgsfield_mode === "ask" ? "Each generation shows its prompt in the chat with Allow and Deny."
+            : "Until you pick a mode, agents make every video with Framehand's own tools, without Higgsfield."}
+        </p>
       </section>
     </div>
   );

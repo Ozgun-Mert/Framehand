@@ -9,8 +9,10 @@ file gets fixed.
 1. Framehand **edits**. It never calls outside video-, image- or audio-generation
    services (Runway, Kling and the like) itself. The one exception is
    Higgsfield (M7), and only through the user's own subscription: Higgsfield's
-   official MCP server is given to Claude Code or Codex when the user turns it
-   on, the user signs in inside that CLI, and Framehand never sees, stores or
+   official MCP server is given to Claude Code or Codex only once the user
+   picks a Higgsfield mode in Settings (ask before each generation, or
+   generate without asking; until then agents make videos with Framehand's
+   own tools), the user signs in inside that CLI, and Framehand never sees, stores or
    asks for a Higgsfield login or API key.
 2. Generation is allowed only through the active model's own CLI and plan, or
    through Higgsfield as in rule 1. Results are imported into `media/` with

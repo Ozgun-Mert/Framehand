@@ -30,12 +30,19 @@ pub struct Settings {
     /// Play videos from their proxies in the editor where made.
     #[serde(default = "yes")]
     pub playback_proxies: bool,
-    /// Give agents Higgsfield's MCP server (M7, the user's own subscription).
+    /// How agents may use Higgsfield (M7, the user's own subscription):
+    /// "" (not chosen yet) and "off" give agents no Higgsfield, so they make
+    /// videos with Framehand's own tools; "ask" asks before each call;
+    /// "auto" runs calls without asking.
     #[serde(default)]
-    pub higgsfield: bool,
-    /// Ask the user before each Higgsfield tool call.
-    #[serde(default = "yes")]
-    pub higgsfield_ask: bool,
+    pub higgsfield_mode: String,
+}
+
+impl Settings {
+    /// Higgsfield is on only once the user picked "ask" or "auto".
+    pub fn higgsfield_on(&self) -> bool {
+        matches!(self.higgsfield_mode.as_str(), "ask" | "auto")
+    }
 }
 
 fn auto() -> String {
@@ -169,8 +176,7 @@ impl Backend {
                 projects_dir: default_projects_dir(),
                 hardware: auto(),
                 playback_proxies: true,
-                higgsfield: false,
-                higgsfield_ask: true,
+                higgsfield_mode: String::new(),
             });
         Self {
             settings_file,
@@ -199,12 +205,12 @@ impl Backend {
         self.update_settings(|s| s.hardware = hw.into())
     }
 
-    /// Turn Higgsfield on or off for agents, and whether each call asks.
-    pub fn set_higgsfield(&self, on: bool, ask: bool) -> Res<Settings> {
-        self.update_settings(|s| {
-            s.higgsfield = on;
-            s.higgsfield_ask = ask;
-        })
+    /// How agents may use Higgsfield: off, ask (before each call) or auto.
+    pub fn set_higgsfield_mode(&self, mode: &str) -> Res<Settings> {
+        if !["off", "ask", "auto"].contains(&mode) {
+            return Err(format!("unknown Higgsfield mode {mode}"));
+        }
+        self.update_settings(|s| s.higgsfield_mode = mode.into())
     }
 
     pub fn set_playback_proxies(&self, on: bool) -> Res<Settings> {
@@ -449,12 +455,14 @@ impl Backend {
     ) -> Res<Arc<Mutex<ChatSession>>> {
         let key = chat_key(project, video);
         let settings = self.settings();
-        let remote = if settings.higgsfield {
+        // No mode chosen (or off): agents get no Higgsfield and make videos
+        // with Framehand's own tools.
+        let remote = if settings.higgsfield_on() {
             vec![framehand_agents::higgsfield()]
         } else {
             vec![]
         };
-        let ask = settings.higgsfield_ask;
+        let ask = settings.higgsfield_mode == "ask";
         let mut chats = self.chats.lock().expect("chats");
         if let Some(c) = chats.get(&key) {
             let same = c

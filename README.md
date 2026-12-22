@@ -42,9 +42,10 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
   recovery, and an installer that includes FFmpeg and the Kokoro voice. Agents
   started by Framehand only get Framehand's own tools.
 - M7 generation: agents can make clips and pictures with Higgsfield using your
-  own Higgsfield subscription (you sign in inside Claude Code or Codex), with an
-  Allow/Deny prompt per generation; results land in the media bin with their
-  prompt and model.
+  own Higgsfield subscription (you sign in inside Claude Code or Codex) once you
+  pick a mode: ask before each generation or generate without asking. Until
+  then agents make videos with Framehand's own tools. Results land in the media
+  bin with their prompt and model.
 - M8 creator tools: speak your chat messages, make a vertical copy that
   follows the person on screen, platform export presets (YouTube, Shorts,
   TikTok, Instagram) with the right size and loudness, and search clips by
