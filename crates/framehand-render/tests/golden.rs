@@ -203,6 +203,7 @@ fn preview_matches_export() {
         preset: Preset::Lossless,
         range: None,
         short_side: None,
+        hardware: Default::default(),
     };
     let report = export(
         &mut comp,
@@ -290,6 +291,7 @@ fn h264_export_plays() {
         preset: Preset::H264,
         range: Some(framehand_core::Range::new(30, 40)),
         short_side: None,
+        hardware: Default::default(),
     };
     let r = export(
         &mut comp,

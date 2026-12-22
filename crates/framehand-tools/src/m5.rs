@@ -10,9 +10,14 @@ use framehand_media::RgbaImage;
 /// video or its media change.
 pub(crate) struct Player {
     video: String,
-    key: (u64, usize, Option<String>),
+    key: (u64, usize, Option<String>, bool),
     src: MediaSource,
+    /// Frames rendered at this revision, for scrubbing back and forth (M6).
+    frames: std::collections::VecDeque<((i64, u32), std::sync::Arc<RgbaImage>)>,
 }
+
+/// Rendered frames kept per video for the editor.
+const FRAME_CACHE: usize = 48;
 
 impl Workspace {
     fn luts_dir(&self) -> PathBuf {
@@ -178,16 +183,17 @@ impl Workspace {
 
     pub(crate) fn lut_import(&mut self, args: &Value) -> ToolResult<Output> {
         let path = PathBuf::from(s(args, "path")?);
+        // Check the name before reading, so only .cube files are ever opened.
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| n.to_lowercase().ends_with(".cube") && !n.starts_with('.'))
+            .ok_or_else(|| ToolError::BadArgs("give a .cube file".into()))?
+            .to_string();
         let text = std::fs::read_to_string(&path)
             .map_err(|e| ToolError::BadArgs(format!("{}: {e}", path.display())))?;
         let lut = framehand_render::color::Lut::parse(&text)
             .map_err(|e| ToolError::BadArgs(format!("{}: {e}", path.display())))?;
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| n.to_lowercase().ends_with(".cube"))
-            .ok_or_else(|| ToolError::BadArgs("give a .cube file".into()))?
-            .to_string();
         let dir = self.luts_dir();
         std::fs::create_dir_all(&dir).map_err(|e| ToolError::BadArgs(e.to_string()))?;
         std::fs::write(dir.join(&name), text).map_err(|e| ToolError::BadArgs(e.to_string()))?;
@@ -212,45 +218,89 @@ impl Workspace {
         self.report(video, &a)
     }
 
-    pub(crate) fn export_presets(&self) -> Output {
+    pub(crate) fn export_presets(&mut self) -> ToolResult<Output> {
         let mut t = String::from("export presets (render_export preset):");
         for p in framehand_render::named_presets() {
             t.push_str(&format!("\n{} {}", p.id, p.label));
         }
-        Output::text(t)
+        let sc = self.sidecar()?;
+        let cards = framehand_media::working_hardware(&sc);
+        t.push_str(&format!(
+            "\nH.264/H.265 encoders on this PC: {}CPU",
+            cards
+                .iter()
+                .map(|c| format!("{}, ", c.label()))
+                .collect::<String>()
+        ));
+        Ok(Output::text(t))
     }
 
     /// One frame for the editor's monitors, `width` pixels wide (height
     /// follows the video's shape). Playing forward reuses open decoders.
     pub fn frame_rgba(&mut self, video: &str, frame: i64, width: u32) -> ToolResult<RgbaImage> {
+        Ok((*self.frame_cached(video, frame, width)?).clone())
+    }
+
+    /// Like `frame_rgba`, sharing the cached picture.
+    pub fn frame_cached(
+        &mut self,
+        video: &str,
+        frame: i64,
+        width: u32,
+    ) -> ToolResult<std::sync::Arc<RgbaImage>> {
         let tl = self.timeline(video)?;
         let width = width.clamp(32, 3840);
         let height = ((width as u64 * tl.format.height as u64 / tl.format.width.max(1) as u64)
             as u32)
             .max(2);
+        let media = self.project.media().unwrap_or_default();
         let key = (
             tl.rev,
-            self.project.media().map(|m| m.len()).unwrap_or(0),
+            media.len() + media.iter().filter(|m| m.proxy.is_some()).count() * 1000,
             tl.memory_version.clone(),
+            self.use_proxies,
         );
         let fresh = self
             .player
             .as_ref()
             .is_none_or(|p| p.video != video || p.key != key);
         if fresh {
-            let src = self.sources_for(&tl, Mode::Export)?;
+            let mut src = self.sources_for(&tl, Mode::Export)?;
+            if self.use_proxies {
+                src = src.with_proxies(&self.project);
+            }
             self.player = Some(Player {
                 video: video.to_string(),
                 key,
                 src,
+                frames: Default::default(),
             });
         }
         let mut player = self.player.take().expect("set");
+        let k = (frame.max(0), width);
+        if let Some((_, img)) = player.frames.iter().find(|(kk, _)| *kk == k) {
+            let img = img.clone();
+            self.player = Some(player);
+            return Ok(img);
+        }
         let r = self.compositor().and_then(|c| {
             Ok(c.render_frame_sized(&tl, frame.max(0), &mut player.src, (width, height))?)
         });
+        let r = r.map(|img| {
+            let img = std::sync::Arc::new(img);
+            player.frames.push_back((k, img.clone()));
+            while player.frames.len() > FRAME_CACHE {
+                player.frames.pop_front();
+            }
+            img
+        });
         self.player = Some(player);
         r
+    }
+
+    /// Play from proxies where they exist (the editor's setting).
+    pub fn set_use_proxies(&mut self, on: bool) {
+        self.use_proxies = on;
     }
 
     /// The video's sound mixed to a WAV for playback in the editor, cached

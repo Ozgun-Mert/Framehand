@@ -17,7 +17,7 @@ pub use audio::{
     decode_audio_mono, detect_silences, loudness, mix_audio, peaks, AudioPiece, Loudness,
 };
 pub use decode::{decode_frame, decode_image, FrameReader, RgbaImage};
-pub use encode::{Encoder, Preset};
+pub use encode::{resolve_hardware, working_hardware, Encoder, Hardware, Preset};
 pub use probe::{probe, Probe};
 pub use sidecar::{find_program, Sidecar};
 pub use thumbs::{contact_sheet, make_proxy, thumbnail};

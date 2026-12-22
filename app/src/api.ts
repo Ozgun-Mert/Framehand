@@ -4,7 +4,7 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 export type CliName = "claude" | "codex";
 
-export interface Settings { projects_dir: string }
+export interface Settings { projects_dir: string; hardware: string; playback_proxies: boolean }
 export interface CliInfo { cli: CliName; label: string; path: string | null; version: string | null }
 export interface ProjectEntry { path: string; name: string; videos: number; format: string }
 export interface VideoEntry { id: string; name: string; duration: number; rev: number }
@@ -37,6 +37,10 @@ export interface ChatEntry {
 
 export const api = {
   settings: () => invoke<Settings>("settings"),
+  appStatus: () => invoke<{ crashed_last_time: boolean; logs: string }>("app_status"),
+  setHardware: (hardware: string) => invoke<Settings>("set_hardware", { hardware }),
+  setPlaybackProxies: (on: boolean) => invoke<Settings>("set_playback_proxies", { on }),
+  hardwareFound: () => invoke<string[]>("hardware_found"),
   setProjectsDir: (dir: string) => invoke<Settings>("set_projects_dir", { dir }),
   clis: () => invoke<CliInfo[]>("clis"),
   models: (cli: CliName) => invoke<string[]>("models", { cliName: cli }),
@@ -108,6 +112,7 @@ export type Command = Record<string, unknown> & { op: string };
 export interface MediaRecord {
   id: string; name: string; kind: "video" | "audio" | "image" | "svg"; license?: string | null; tags: string[];
   info: { duration_secs?: number; width?: number; height?: number; fps?: string; sample_rate?: number };
+  proxy?: string | null;
 }
 export interface Scopes { histogram: { r: number[]; g: number[]; b: number[]; luma: number[] }; waveform: string; vectorscope: string }
 export interface ExportPreset { id: string; label: string; preset: string; short_side: number | null; shape: string | null }

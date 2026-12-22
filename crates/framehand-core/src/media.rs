@@ -89,8 +89,11 @@ pub struct MediaRecord {
 pub fn kind_from_extension(path: &std::path::Path) -> Option<MediaKind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
-        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mts" | "mxf" => MediaKind::Video,
-        "wav" | "mp3" | "aac" | "m4a" | "flac" | "ogg" | "opus" => MediaKind::Audio,
+        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mts" | "m2ts" | "ts" | "mxf" | "mpg"
+        | "mpeg" | "3gp" | "wmv" | "flv" => MediaKind::Video,
+        "wav" | "mp3" | "aac" | "m4a" | "flac" | "ogg" | "opus" | "aif" | "aiff" | "wma" => {
+            MediaKind::Audio
+        }
         "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "tif" | "tiff" => MediaKind::Image,
         "svg" => MediaKind::Svg,
         _ => return None,

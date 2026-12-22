@@ -24,6 +24,19 @@ fn err(e: impl std::fmt::Display) -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     pub projects_dir: PathBuf,
+    /// H.264/H.265 export encoder: auto, cpu, nvenc, amf or qsv.
+    #[serde(default = "auto")]
+    pub hardware: String,
+    /// Play videos from their proxies in the editor where made.
+    #[serde(default = "yes")]
+    pub playback_proxies: bool,
+}
+
+fn auto() -> String {
+    "auto".into()
+}
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,6 +102,8 @@ impl Backend {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_else(|| Settings {
                 projects_dir: default_projects_dir(),
+                hardware: auto(),
+                playback_proxies: true,
             });
         Self {
             settings_file,
@@ -106,8 +121,37 @@ impl Backend {
 
     pub fn set_projects_dir(&self, dir: PathBuf) -> Res<Settings> {
         std::fs::create_dir_all(&dir).map_err(err)?;
+        self.update_settings(|s| s.projects_dir = dir)
+    }
+
+    pub fn set_hardware(&self, hw: &str) -> Res<Settings> {
+        if !["auto", "cpu", "nvenc", "amf", "qsv"].contains(&hw) {
+            return Err(format!("unknown encoder {hw}"));
+        }
+        self.update_settings(|s| s.hardware = hw.into())
+    }
+
+    pub fn set_playback_proxies(&self, on: bool) -> Res<Settings> {
+        self.update_settings(|s| s.playback_proxies = on)
+    }
+
+    /// Graphics card encoders that work on this PC, by a test encode.
+    pub fn hardware_found(&self) -> Res<Vec<String>> {
+        let sc = framehand_media::Sidecar::locate().map_err(err)?;
+        Ok(framehand_media::working_hardware(&sc)
+            .into_iter()
+            .map(|h| {
+                serde_json::to_value(h)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default()
+            })
+            .collect())
+    }
+
+    fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Res<Settings> {
         let mut s = self.settings.lock().expect("settings");
-        s.projects_dir = dir;
+        f(&mut s);
         if let Some(d) = self.settings_file.parent() {
             let _ = std::fs::create_dir_all(d);
         }
@@ -491,7 +535,11 @@ impl Backend {
     /// One program-monitor frame as raw RGBA, after an 8-byte header with
     /// the width and height (little-endian u32 each).
     pub fn frame_raw(&self, project: &Path, video: &str, frame: i64, width: u32) -> Res<Vec<u8>> {
-        let img = self.with_ws(project, |w| w.frame_rgba(video, frame, width).map_err(err))?;
+        let proxies = self.settings().playback_proxies;
+        let img = self.with_ws(project, |w| {
+            w.set_use_proxies(proxies);
+            w.frame_cached(video, frame, width).map_err(err)
+        })?;
         let mut out = Vec::with_capacity(8 + img.data.len());
         out.extend_from_slice(&img.width.to_le_bytes());
         out.extend_from_slice(&img.height.to_le_bytes());

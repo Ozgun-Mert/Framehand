@@ -9,7 +9,7 @@ use framehand_core::project::Project;
 use framehand_core::Rational;
 use framehand_media::{decode_frame, decode_image, FrameReader, RgbaImage, Sidecar};
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub trait FrameSource {
@@ -49,9 +49,18 @@ pub struct MediaSource {
     svgs: HashMap<String, Arc<String>>,
     characters: HashMap<String, Arc<Character>>,
     luts_dir: Option<PathBuf>,
+    /// Low-resolution copies to decode instead of the originals (editor
+    /// playback only; exports always read the originals).
+    proxies: HashMap<String, (PathBuf, (u32, u32))>,
     luts: HashMap<String, Arc<crate::color::Lut>>,
     cache: VecDeque<((String, i64), Arc<RgbaImage>)>,
     pub cache_frames: usize,
+}
+
+/// The height in a proxy's file name (`cache/proxies/<id>-540p.mp4`).
+pub fn proxy_height(rel: &str) -> Option<u32> {
+    let stem = Path::new(rel).file_stem()?.to_str()?;
+    stem.rsplit('-').next()?.strip_suffix('p')?.parse().ok()
 }
 
 /// Frame rate used to address a video's frames.
@@ -81,6 +90,7 @@ impl MediaSource {
             svgs: HashMap::new(),
             characters: HashMap::new(),
             luts_dir: None,
+            proxies: HashMap::new(),
             luts: HashMap::new(),
             cache: VecDeque::new(),
             cache_frames: 24,
@@ -110,6 +120,26 @@ impl MediaSource {
             .iter()
             .map(|(k, v)| (k.clone(), Arc::new(v.clone())))
             .collect();
+        self
+    }
+
+    /// Decode videos from their proxies where a project has made them.
+    pub fn with_proxies(mut self, project: &Project) -> Self {
+        for (id, rec) in &self.records {
+            let (Some(rel), Some(w), Some(h)) = (&rec.proxy, rec.info.width, rec.info.height)
+            else {
+                continue;
+            };
+            let path = project.root().join(rel);
+            let Some(ph) = proxy_height(rel) else {
+                continue;
+            };
+            if !path.is_file() || ph >= h {
+                continue;
+            }
+            let pw = ((w as u64 * ph as u64 / h.max(1) as u64) as u32 / 2 * 2).max(2);
+            self.proxies.insert(id.clone(), (path, (pw, ph)));
+        }
         self
     }
 
@@ -169,6 +199,10 @@ impl FrameSource for MediaSource {
             }
             MediaKind::Video => {
                 let rate = media_rate(rec);
+                let (path, size) = match self.proxies.get(id) {
+                    Some((p, s)) => (p.clone(), *s),
+                    None => (path, size),
+                };
                 // Past the end, hold the last frame, the same way in both modes.
                 let last = rec
                     .info

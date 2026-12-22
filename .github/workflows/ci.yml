@@ -139,13 +139,15 @@ jobs:
           workspaces: |
             . -> target
             app/src-tauri -> target
-      # After the cache restore, which replaces target/. The same pinned, checksum-checked FFmpeg the installer carries.
-      - name: FFmpeg (Windows)
+      # After the cache restore, which replaces target/. The same pinned, checksum-checked FFmpeg and Kokoro the installer carries.
+      - name: Sidecars (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          packaging/stage-windows.sh
+          packaging/stage-windows.sh debug
           echo "FRAMEHAND_FFMPEG_DIR=$(cygpath -w "$PWD/.sidecars")" >> "$GITHUB_ENV"
+          echo "FRAMEHAND_KOKORO_DIR=$(cygpath -w "$PWD/.sidecars/kokoro")" >> "$GITHUB_ENV"
+          echo "FRAMEHAND_KOKORO=$(cygpath -w "$PWD/target/debug/framehand-kokoro.exe")" >> "$GITHUB_ENV"
       - run: cargo fmt --manifest-path app/src-tauri/Cargo.toml -- --check
       - run: cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Fake agent CLI for the app's chat test
@@ -161,6 +163,10 @@ jobs:
       - run: cargo test --manifest-path app/src-tauri/Cargo.toml -- --nocapture
         env:
           RUST_BACKTRACE: "1"
+      # The bundled voice really speaks.
+      - name: Kokoro voice
+        if: runner.os == 'Windows'
+        run: cargo test -p framehand-kokoro -- --nocapture
       # An installer for trying the pull request (a debug build, with FFmpeg).
       - name: Installer
         if: runner.os == 'Windows'

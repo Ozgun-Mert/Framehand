@@ -20,6 +20,36 @@ fn cli(name: &str) -> Res<Cli> {
     }
 }
 
+/// Whether Framehand closed properly last time, and where its crash logs go.
+pub struct AppStatus {
+    crashed: bool,
+    logs: PathBuf,
+}
+
+#[tauri::command]
+async fn app_status(s: State<'_, AppStatus>) -> Res<Value> {
+    Ok(json!({"crashed_last_time": s.crashed, "logs": s.logs}))
+}
+
+/// Keep a note of panics so a crash can be looked into (M6 crash safety).
+fn install_crash_log(dir: PathBuf) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = std::fs::create_dir_all(&dir);
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let text = format!(
+            "Framehand {} crashed at {at} (seconds since 1970)\n{info}\n\n{}\n",
+            env!("CARGO_PKG_VERSION"),
+            std::backtrace::Backtrace::force_capture()
+        );
+        let _ = std::fs::write(dir.join(format!("crash-{at}.txt")), text);
+        previous(info);
+    }));
+}
+
 #[tauri::command]
 async fn settings(b: B<'_>) -> Res<Settings> {
     Ok(b.settings())
@@ -28,6 +58,21 @@ async fn settings(b: B<'_>) -> Res<Settings> {
 #[tauri::command]
 async fn set_projects_dir(b: B<'_>, dir: PathBuf) -> Res<Settings> {
     b.set_projects_dir(dir)
+}
+
+#[tauri::command]
+async fn set_hardware(b: B<'_>, hardware: String) -> Res<Settings> {
+    b.set_hardware(&hardware)
+}
+
+#[tauri::command]
+async fn set_playback_proxies(b: B<'_>, on: bool) -> Res<Settings> {
+    b.set_playback_proxies(on)
+}
+
+#[tauri::command]
+async fn hardware_found(b: B<'_>) -> Res<Vec<String>> {
+    b.hardware_found()
 }
 
 #[tauri::command]
@@ -276,12 +321,24 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let config = app.path().app_config_dir()?;
+            std::fs::create_dir_all(&config)?;
+            let logs = config.join("logs");
+            install_crash_log(logs.clone());
+            // A marker that only a clean exit removes.
+            let marker = config.join("running");
+            let crashed = marker.exists();
+            std::fs::write(&marker, b"")?;
+            app.manage(AppStatus { crashed, logs });
             let exe = std::env::current_exe()?;
             app.manage(Arc::new(Backend::new(&config, exe)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_status,
             settings,
+            set_hardware,
+            set_playback_proxies,
+            hardware_found,
             set_projects_dir,
             clis,
             models,
@@ -313,6 +370,13 @@ pub fn run() {
             jobs,
             cancel_job,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Framehand");
+        .build(tauri::generate_context!())
+        .expect("error while starting Framehand")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Ok(dir) = app.path().app_config_dir() {
+                    let _ = std::fs::remove_file(dir.join("running"));
+                }
+            }
+        });
 }

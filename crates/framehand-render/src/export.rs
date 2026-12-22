@@ -22,6 +22,9 @@ pub struct ExportOptions {
     /// the video's own size.
     #[serde(default)]
     pub short_side: Option<u32>,
+    /// CPU or a graphics card's encoder for H.264/H.265 (default: automatic).
+    #[serde(default)]
+    pub hardware: framehand_media::Hardware,
 }
 
 impl Default for ExportOptions {
@@ -30,6 +33,7 @@ impl Default for ExportOptions {
             preset: Preset::H264,
             range: None,
             short_side: None,
+            hardware: Default::default(),
         }
     }
 }
@@ -246,9 +250,21 @@ pub fn export(
     )?;
 
     let size = output_size((tl.format.width, tl.format.height), opts.short_side);
+    // Encode under a temporary name and rename at the end, so a crash or a
+    // cancel never leaves a broken file that looks finished (M6).
+    let partial = out.with_file_name(format!(
+        "{}.part.{}",
+        out.file_stem().and_then(|s| s.to_str()).unwrap_or("export"),
+        out.extension().and_then(|s| s.to_str()).unwrap_or("mp4")
+    ));
     let started = Instant::now();
     let result = (|| {
-        let mut enc = Encoder::start(sc, out, size, fps, opts.preset, Some(&tmp_audio))?;
+        let hw = match opts.preset {
+            Preset::H264 | Preset::H265 => framehand_media::resolve_hardware(sc, opts.hardware),
+            _ => framehand_media::Hardware::Cpu,
+        };
+        let mut enc =
+            Encoder::start_with(sc, &partial, size, fps, opts.preset, Some(&tmp_audio), hw)?;
         let total = range.duration as u64;
         for (i, f) in (range.start..range.end()).enumerate() {
             if !progress(i as u64, total) {
@@ -263,7 +279,16 @@ pub fn export(
         Ok(codec)
     })();
     let _ = std::fs::remove_file(&tmp_audio);
-    let codec = result?;
+    let codec = match result {
+        Ok(c) => {
+            std::fs::rename(&partial, out)?;
+            c
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(e);
+        }
+    };
     let seconds = started.elapsed().as_secs_f64();
     Ok(ExportReport {
         path: out.to_path_buf(),

@@ -192,3 +192,29 @@ fn export_preset_sets_the_file_size() {
     let p = framehand_media::probe(&sc, std::path::Path::new(path)).unwrap();
     assert_eq!((p.info.width, p.info.height), (Some(1280), Some(720)));
 }
+
+/// Tool arguments can't reach files outside the project or read files that
+/// aren't media (security review, Dec 2026).
+#[test]
+fn tool_arguments_stay_inside_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Project::create(dir.path(), "Safe", Format::new(320, 180, Rational::fps(25)))
+        .unwrap()
+        .root()
+        .to_path_buf();
+    // A timeline outside the project that a "../" id would point at.
+    let outside = dir.path().join("evil");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("timeline.json"), "{}").unwrap();
+    let mut ws = Workspace::open(&root, Author::User).unwrap();
+    for id in ["../../evil", "..", "vid_1/../../x", "C:\\temp"] {
+        let e = fails(&mut ws, "timeline_get", json!({"video": id}));
+        assert!(e.contains("not found") || e.contains("video"), "{e}");
+    }
+    let secret = dir.path().join("notes.txt");
+    std::fs::write(&secret, "a private note").unwrap();
+    let e = fails(&mut ws, "media_import", json!({"path": secret}));
+    assert!(e.contains("not a video"), "{e}");
+    let e = fails(&mut ws, "lut_import", json!({"path": secret}));
+    assert!(e.contains(".cube"), "{e}");
+}

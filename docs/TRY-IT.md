@@ -96,18 +96,14 @@ downloads the speech model (`ggml-base.bin`, about 148 MB) to
 
 ### Voices (Kokoro)
 
-Kokoro runs as its own program, `kokoro-tts`, because part of it is GPL.
-Install it once (it needs Python), and put its two model files,
-`kokoro-v1.0.onnx` and `voices-v1.0.bin`, in one folder:
+The Windows installer and zip come with everything Kokoro needs: Framehand's
+own voice program `framehand-kokoro`, the Kokoro model and 13 voices, ONNX
+Runtime, and espeak-ng (which turns text into sounds; it's GPL, so it runs as
+a separate program and its notice is in `licenses/`). Nothing to install.
 
-```sh
-pip install kokoro-tts
-set FRAMEHAND_KOKORO_DIR=C:\kokoro        :: the folder with the model files
-```
-
-Framehand runs `kokoro-tts <text file> <out.wav> --voice <voice> --speed <n>`.
-If your version takes other arguments, set `FRAMEHAND_KOKORO_ARGS`, for
-example `{text_file} {out} --voice {voice} --speed {speed}`.
+When you build from source, run `packaging/stage-windows.sh` once (Git Bash),
+or point `FRAMEHAND_KOKORO_DIR` at a folder laid out like the installer's
+`kokoro/` folder. A `kokoro-tts` on your PATH still works as a fallback.
 
 ### Music
 
@@ -179,3 +175,29 @@ on the same video. "Agent" docks the chat on the right to watch it edit live.
   in folder" opens the file when it's done.
 - **Captions** in the top bar transcribes the video with whisper. The first
   time, it downloads the speech model (about 150 MB), so it needs internet once.
+
+## 7. Polish (M6)
+
+- **Installer:** the Windows build (Releases) has a `setup.exe` and a zip. Both
+  include FFmpeg and the Kokoro voice, so the app works right after install.
+  Only the whisper speech model downloads, the first time you caption.
+- **Hardware encoding:** Settings > Encoder is "Auto" by default. Framehand
+  tries NVIDIA (NVENC), AMD (AMF) and Intel (Quick Sync) with a tiny test
+  export and uses the first that works, or the CPU if none do. Pick one by
+  hand there if you like; Settings shows which ones work on this PC.
+- **Proxies:** "Make proxy" in the media bin makes a small copy for smooth
+  playback. With Settings > "Play proxies" on, the editor plays them; export
+  always uses the full files.
+- **Templates:** the Templates menu in the editor adds a title card, a lower
+  third or a vertical hook. "Save as template" keeps the video tracks of the
+  current video for reuse in this project.
+- **OTIO:** Export > "Export OTIO" writes an OpenTimelineIO file next to the
+  renders, for Resolve, Premiere and other editors.
+- **Crash safety:** every save is written to a new file first; the previous
+  timeline is kept. If a timeline file is ever damaged, Framehand opens the
+  last good one (or the latest checkpoint) and keeps the damaged file. After a
+  crash, the app says so on the next start, saves a log in its logs folder and
+  opens where you were.
+- **Safety:** agents started from Framehand only get Framehand's own tools, no
+  shell, files or web. Try a new build in Windows Sandbox first if you want
+  to be extra careful.

@@ -113,6 +113,11 @@ fn claude(args: &[String]) {
             .position(|a| a == k)
             .map(|i| args[i + 1].clone())
     };
+    // The real CLI would otherwise let the agent run commands or read files.
+    let off = arg("--disallowedTools").expect("--disallowedTools");
+    for t in ["Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"] {
+        assert!(off.split(',').any(|x| x == t), "{t} must be disallowed");
+    }
     let cfg: Value =
         serde_json::from_slice(&std::fs::read(arg("--mcp-config").expect("--mcp-config")).unwrap())
             .unwrap();
@@ -200,6 +205,7 @@ fn codex(args: &[String]) {
             Some("thread/start") => {
                 video = video_in(v["params"]["developerInstructions"].as_str().unwrap_or(""));
                 assert_eq!(v["params"]["sandbox"], "read-only");
+                assert_eq!(v["params"]["approvalPolicy"], "untrusted");
                 mcp = Some(Mcp::spawn(&command, &sargs));
                 out(json!({"id": id, "result": {"thread": {"id": "thr_1"}}}));
             }

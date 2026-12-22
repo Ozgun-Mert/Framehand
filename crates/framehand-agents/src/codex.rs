@@ -56,7 +56,10 @@ impl CodexDriver {
         let mut d = Self::spawn(cfg)?;
         let mut params = json!({
             "cwd": d.cfg.workdir,
-            "approvalPolicy": "never",
+            // Everything that isn't Framehand's asks first, and the driver
+            // declines it (see handle_incoming), so the agent can't run
+            // commands or read files; it works through Framehand's tools.
+            "approvalPolicy": "untrusted",
             "sandbox": "read-only",
         });
         if !d.cfg.system_prompt.is_empty() {

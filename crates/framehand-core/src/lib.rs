@@ -15,6 +15,7 @@ pub mod ids;
 pub mod jobs;
 pub mod media;
 pub mod memory;
+pub mod otio;
 pub mod project;
 pub mod prop;
 pub mod summary;

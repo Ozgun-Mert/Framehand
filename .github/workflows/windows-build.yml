@@ -50,11 +50,12 @@ jobs:
             cargo build --release --manifest-path spikes/Cargo.toml --workspace
           fi
 
-      # The FFmpeg sidecar (plan P12, RULES 19): a pinned build, checked
-      # against its SHA-256, shipped next to the programs with its GPL notice.
-      - name: FFmpeg sidecar
+      # The sidecars (plan P12, RULES 19): FFmpeg and Kokoro's model and
+      # helpers, each pinned and checked against its SHA-256, shipped next to
+      # the programs with their license notices.
+      - name: Sidecars
         shell: bash
-        run: packaging/stage-windows.sh
+        run: packaging/stage-windows.sh release
 
       # The desktop app: its own exe plus an installer that carries FFmpeg.
       - uses: actions/setup-node@v4
@@ -83,6 +84,7 @@ jobs:
           installer=$(find app/src-tauri/target/release/bundle/nsis -name '*.exe' 2>/dev/null | head -1)
           cp .sidecars/ffmpeg.exe .sidecars/ffprobe.exe "dist/${name}/"
           cp -r .sidecars/licenses "dist/${name}/licenses"
+          cp -r .sidecars/kokoro "dist/${name}/kokoro"
           cp LICENSE "dist/${name}/licenses/Framehand-LICENSE.txt"
           [ -f spikes/README.md ] && cp spikes/README.md "dist/${name}/SPIKES.md"
           [ -f docs/TRY-IT.md ] && cp docs/TRY-IT.md "dist/${name}/TRY-IT.md"
