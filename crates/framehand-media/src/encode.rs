@@ -16,6 +16,8 @@ pub enum Preset {
     H265,
     /// Lossless RGBA (PNG in Matroska). For tests and intermediates.
     Lossless,
+    /// ProRes 422 HQ in QuickTime, for finishing in another editor.
+    Prores,
 }
 
 impl Preset {
@@ -23,6 +25,7 @@ impl Preset {
         match self {
             Preset::H264 | Preset::H265 => "mp4",
             Preset::Lossless => "mkv",
+            Preset::Prores => "mov",
         }
     }
 }
@@ -48,7 +51,7 @@ impl Encoder {
     ) -> MediaResult<Self> {
         if (size.0 % 2 == 1 || size.1 % 2 == 1) && preset != Preset::Lossless {
             return Err(MediaError::Invalid(
-                "width and height must be even for H.264/H.265".into(),
+                "width and height must be even for H.264, H.265 and ProRes".into(),
             ));
         }
         let mut cmd = sc.ffmpeg();
@@ -97,16 +100,27 @@ impl Encoder {
                 cmd.args(["-c:v", "png", "-pix_fmt", "rgba"]);
                 "png"
             }
+            Preset::Prores => {
+                cmd.args([
+                    "-c:v",
+                    "prores_ks",
+                    "-profile:v",
+                    "3",
+                    "-pix_fmt",
+                    "yuv422p10le",
+                ]);
+                "prores_ks"
+            }
         };
         if audio.is_some() {
-            if preset == Preset::Lossless {
+            if matches!(preset, Preset::Lossless | Preset::Prores) {
                 cmd.args(["-c:a", "pcm_s16le"]);
             } else {
                 cmd.args(["-c:a", "aac", "-b:a", "192k"]);
             }
             cmd.arg("-shortest");
         }
-        if preset != Preset::Lossless {
+        if !matches!(preset, Preset::Lossless) {
             cmd.args(["-movflags", "+faststart"]);
         }
         cmd.arg(out);

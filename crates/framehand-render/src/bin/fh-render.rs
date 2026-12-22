@@ -166,6 +166,7 @@ fn demo(folder: PathBuf) -> Res<()> {
                 name: Some("test pattern".into()),
                 media: m_clip.clone(),
                 source_in: RationalTime::new(0, Rational::fps(30)),
+                effects: vec![],
                 duration: 130,
                 fit: Fit::Cover,
                 transform: Transform::default(),
@@ -279,6 +280,7 @@ fn export_cmd(args: &[String]) -> Res<()> {
         &ExportOptions {
             preset,
             range: None,
+            short_side: None,
         },
         &mut |d, t| {
             if d % 60 == 0 || d == t {

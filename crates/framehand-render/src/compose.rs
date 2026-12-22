@@ -1,10 +1,12 @@
 //! Builds one vello scene per timeline frame. The same code renders preview
 //! frames and export frames (plan P10), so they can't drift apart.
 
+use crate::color;
 use crate::gpu::Gpu;
 use crate::source::FrameSource;
 use crate::text::{self, Fonts};
 use crate::{RenderError, RenderResult};
+use framehand_core::effect::EffectAt;
 use framehand_core::media::MediaKind;
 use framehand_core::time::{convert_frames, Frames, Range};
 use framehand_core::timeline::*;
@@ -24,7 +26,7 @@ pub struct Compositor {
     svg_options: usvg::Options<'static>,
     /// Recently drawn pictures. Reusing a brush lets the GPU keep the
     /// picture resident instead of uploading it again every frame.
-    brushes: std::collections::VecDeque<((String, i64), ImageBrush)>,
+    brushes: std::collections::VecDeque<((String, i64, String), ImageBrush)>,
 }
 
 /// One thing to draw from a track at a frame.
@@ -89,7 +91,49 @@ impl Compositor {
         src: &mut dyn FrameSource,
         size: (u32, u32),
     ) -> RenderResult<RgbaImage> {
-        let scene = self.scene(tl, frame, src, size)?;
+        let (fw, fh) = (tl.format.width as f64, tl.format.height as f64);
+        let global = Affine::scale_non_uniform(size.0 as f64 / fw, size.1 as f64 / fh);
+        let frame_rect = Rect::new(0.0, 0.0, fw, fh);
+        let mut scene = self.base_scene(global, frame_rect, None);
+        for track in &tl.tracks {
+            if track.kind != TrackKind::Video || track.hidden {
+                continue;
+            }
+            for d in active(track, frame) {
+                if let Item::Adjustment(a) = d.item {
+                    // Everything drawn so far gets the effects: flatten it
+                    // to a picture, grade that, and keep drawing on top.
+                    let fx: Vec<EffectAt> =
+                        a.effects.iter().filter_map(|e| e.at(d.local)).collect();
+                    if fx.is_empty() || d.alpha <= 0.0 {
+                        continue;
+                    }
+                    let data = self.gpu.render(&scene, size)?;
+                    let mut img = RgbaImage {
+                        width: size.0,
+                        height: size.1,
+                        data,
+                    };
+                    let before = (d.alpha < 1.0).then(|| img.clone());
+                    color::apply_effects(&mut img, &fx, size.0 as f64 / fw, &mut |f| src.lut(f))?;
+                    if let Some(b) = before {
+                        mix_into(&mut img, &b, d.alpha as f32);
+                    }
+                    scene = self.base_scene(global, frame_rect, Some(img));
+                    continue;
+                }
+                if d.black_under {
+                    scene.fill(
+                        Fill::NonZero,
+                        global,
+                        Color::from_rgba8(0, 0, 0, 255),
+                        None,
+                        &frame_rect,
+                    );
+                }
+                self.draw_item(&mut scene, tl, &d, src, global, frame_rect)?;
+            }
+        }
         let data = self.gpu.render(&scene, size)?;
         Ok(RgbaImage {
             width: size.0,
@@ -98,7 +142,35 @@ impl Compositor {
         })
     }
 
-    /// The vello scene for one frame.
+    /// A black frame, or a picture at output size to keep drawing on.
+    fn base_scene(
+        &self,
+        global: Affine,
+        frame_rect: Rect,
+        under: Option<RgbaImage>,
+    ) -> vello::Scene {
+        let mut scene = vello::Scene::new();
+        scene.fill(
+            Fill::NonZero,
+            global,
+            Color::from_rgba8(0, 0, 0, 255),
+            None,
+            &frame_rect,
+        );
+        if let Some(img) = under {
+            let b = ImageBrush::new(ImageData {
+                data: Blob::new(Arc::new(img.data)),
+                format: ImageFormat::Rgba8,
+                alpha_type: ImageAlphaType::Alpha,
+                width: img.width,
+                height: img.height,
+            });
+            scene.draw_image(&b, Affine::IDENTITY);
+        }
+        scene
+    }
+
+    /// The vello scene for one frame, ignoring adjustment items (tests).
     pub fn scene(
         &mut self,
         tl: &Timeline,
@@ -188,11 +260,33 @@ impl Compositor {
                         } else {
                             0
                         };
-                        let key = (c.media.clone(), index);
+                        let fx: Vec<EffectAt> =
+                            c.effects.iter().filter_map(|e| e.at(d.local)).collect();
+                        let fx_key = if fx.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{fx:?}")
+                        };
+                        let key = (c.media.clone(), index, fx_key);
                         let brush = match self.brushes.iter().find(|(k, _)| *k == key) {
                             Some((_, b)) => b.clone(),
                             None => {
-                                let img = src.picture(&c.media, index)?;
+                                let pic = src.picture(&c.media, index)?;
+                                let img = if fx.is_empty() {
+                                    pic
+                                } else {
+                                    let mut img = (*pic).clone();
+                                    let (bw, _) = fit_box(
+                                        c.fit,
+                                        (fw, fh),
+                                        (img.width as f64, img.height as f64),
+                                    );
+                                    let scale = img.width as f64 / bw.max(1.0);
+                                    color::apply_effects(&mut img, &fx, scale, &mut |f| {
+                                        src.lut(f)
+                                    })?;
+                                    Arc::new(img)
+                                };
                                 let b = ImageBrush::new(ImageData {
                                     data: Blob::new(Arc::new(img.data.clone())),
                                     format: ImageFormat::Rgba8,
@@ -209,18 +303,7 @@ impl Compositor {
                             }
                         };
                         let (iw, ih) = (brush.image.width as f64, brush.image.height as f64);
-                        let (bw, bh) = match c.fit {
-                            Fit::Contain => {
-                                let k = (fw / iw).min(fh / ih);
-                                (iw * k, ih * k)
-                            }
-                            Fit::Cover => {
-                                let k = (fw / iw).max(fh / ih);
-                                (iw * k, ih * k)
-                            }
-                            Fit::Stretch => (fw, fh),
-                            Fit::None => (iw, ih),
-                        };
+                        let (bw, bh) = fit_box(c.fit, (fw, fh), (iw, ih));
                         scene.draw_image(
                             &brush,
                             place(bw, bh) * Affine::scale_non_uniform(bw / iw, bh / ih),
@@ -343,6 +426,30 @@ impl Compositor {
 }
 
 /// What a track shows at `frame`, in draw order.
+/// Size of a picture `img` fitted into frame `frame`.
+fn fit_box(fit: Fit, frame: (f64, f64), img: (f64, f64)) -> (f64, f64) {
+    let ((fw, fh), (iw, ih)) = (frame, img);
+    match fit {
+        Fit::Contain => {
+            let k = (fw / iw).min(fh / ih);
+            (iw * k, ih * k)
+        }
+        Fit::Cover => {
+            let k = (fw / iw).max(fh / ih);
+            (iw * k, ih * k)
+        }
+        Fit::Stretch => (fw, fh),
+        Fit::None => (iw, ih),
+    }
+}
+
+/// `img = before + (img - before) * alpha`, per channel.
+fn mix_into(img: &mut RgbaImage, before: &RgbaImage, alpha: f32) {
+    for (a, b) in img.data.iter_mut().zip(&before.data) {
+        *a = (*b as f32 + (*a as f32 - *b as f32) * alpha).round() as u8;
+    }
+}
+
 fn active(track: &Track, frame: Frames) -> Vec<Draw<'_>> {
     let placed = track.placed();
     for pt in track.transitions() {

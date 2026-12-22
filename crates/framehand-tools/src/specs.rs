@@ -211,6 +211,42 @@ pub fn all() -> Vec<ToolSpec> {
             read_only: false,
         },
         ToolSpec {
+            name: "effect_add",
+            description: "Add colour or an effect to a media clip or adjustment item. effect: {\"type\": \"color\", exposure (stops), contrast (-1..1), saturation (0..2, 1 = as is), temperature (-1..1), tint (-1..1)} | {\"type\": \"lut\", \"file\": \"name.cube\", strength} | {\"type\": \"blur\", \"radius\": px} | {\"type\": \"vignette\", \"amount\": 0..1}. Numbers can be keyframed later at /effects/<i>/<name>.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}, "effect": {"type": "object"}, "index": {"type": "integer", "description": "Position in the stack (default: last)."}, "expect_rev": expect_rev()}), &["video", "id", "effect"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "effect_remove",
+            description: "Remove effect number `index` (from 0) from an item.",
+            schema: obj(json!({"video": video(), "id": {"type": "string"}, "index": {"type": "integer"}, "expect_rev": expect_rev()}), &["video", "id", "index"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "adjustment_add",
+            description: "Add an adjustment item: its effects apply to the picture of every track below it, for its time span. Goes on a new top track unless `track` is given.",
+            schema: obj(json!({"video": video(), "at": time("Start."), "duration": time("Length."), "effects": {"type": "array", "items": {"type": "object"}}, "track": {"type": "string"}}), &["video", "at", "duration"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "lut_import",
+            description: "Copy a 3D LUT (.cube) into the project's luts/ folder for lut effects.",
+            schema: obj(json!({"path": {"type": "string"}}), &["path"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "track_set",
+            description: "Change a track: name, muted, hidden, locked, volume (mixer fader, linear gain 0..4, 1 = as is).",
+            schema: obj(json!({"video": video(), "track": {"type": "string"}, "name": {"type": "string"}, "muted": {"type": "boolean"}, "hidden": {"type": "boolean"}, "locked": {"type": "boolean"}, "volume": {"type": "number"}}), &["video", "track"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "export_presets",
+            description: "List the export presets for render_export.",
+            schema: obj(json!({}), &[]),
+            read_only: true,
+        },
+        ToolSpec {
             name: "keyframe_set",
             description: "Add or replace a keyframe on a property (t is relative to the item start). Easing: linear, hold, ease_in, ease_out, ease_in_out.",
             schema: obj(json!({"video": video(), "id": {"type": "string"}, "path": {"type": "string"}, "t": time("Time from the item start."), "value": {}, "easing": {"type": "string"}, "expect_rev": expect_rev()}), &["video", "id", "path", "t", "value"]),
@@ -397,7 +433,7 @@ pub fn all() -> Vec<ToolSpec> {
             description: "Export the video to a file in videos/<id>/renders/. Runs as a background job; returns a job id unless wait is true.",
             schema: obj(json!({
                 "video": video(),
-                "preset": {"type": "string", "enum": ["h264", "h265", "lossless"]},
+                "preset": {"type": "string", "enum": ["youtube_1080p", "youtube_4k", "shorts", "web_720p", "h265", "prores", "h264", "lossless"], "description": "Default h264 at the video's own size."},
                 "wait": {"type": "boolean"}
             }), &["video"]),
             read_only: false,

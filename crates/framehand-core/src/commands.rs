@@ -86,6 +86,9 @@ pub enum Command {
         hidden: Option<bool>,
         #[serde(default)]
         locked: Option<bool>,
+        /// Mixer fader, linear gain (0..=4).
+        #[serde(default)]
+        volume: Option<f64>,
     },
     /// Put an item on a track at `at`. Leave its `id` empty to get a new one.
     Place {
@@ -539,6 +542,18 @@ pub fn validate_item(item: &Item) -> EditResult<()> {
             if let Err(e) = c.volume.check() {
                 problems.push(format!("volume: {e}"));
             }
+            for (i, e) in c.effects.iter().enumerate() {
+                if let Err(e) = e.check() {
+                    problems.push(format!("effects/{i}: {e}"));
+                }
+            }
+        }
+        Item::Adjustment(a) => {
+            for (i, e) in a.effects.iter().enumerate() {
+                if let Err(e) = e.check() {
+                    problems.push(format!("effects/{i}: {e}"));
+                }
+            }
         }
         _ => {}
     }
@@ -597,9 +612,18 @@ pub(crate) fn apply(tl: &mut Timeline, cmd: &Command, ctx: &mut Ctx) -> EditResu
             muted,
             hidden,
             locked,
+            volume,
         } => {
             let ti = track_index(tl, track)?;
+            if let Some(v) = volume {
+                if !(0.0..=4.0).contains(v) {
+                    return invalid("track volume must be between 0 and 4");
+                }
+            }
             let t = &mut tl.tracks[ti];
+            if let Some(v) = volume {
+                t.volume = *v;
+            }
             if let Some(n) = name {
                 t.name = n.clone();
             }

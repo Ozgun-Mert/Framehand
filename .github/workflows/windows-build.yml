@@ -50,7 +50,13 @@ jobs:
             cargo build --release --manifest-path spikes/Cargo.toml --workspace
           fi
 
-      # The desktop app (M4): its own exe plus an installer.
+      # The FFmpeg sidecar (plan P12, RULES 19): a pinned build, checked
+      # against its SHA-256, shipped next to the programs with its GPL notice.
+      - name: FFmpeg sidecar
+        shell: bash
+        run: packaging/stage-windows.sh
+
+      # The desktop app: its own exe plus an installer that carries FFmpeg.
       - uses: actions/setup-node@v4
         if: hashFiles('app/package.json') != ''
         with:
@@ -61,13 +67,7 @@ jobs:
         shell: bash
         run: |
           npm ci
-          npx tauri build --bundles nsis
-
-      # The FFmpeg sidecar (plan P12) ships next to the programs that use it.
-      - name: FFmpeg sidecar
-        if: hashFiles('spikes/ffmpeg-sidecar/Cargo.toml') != ''
-        shell: bash
-        run: choco install ffmpeg -y --no-progress
+          npx tauri build --bundles nsis --config src-tauri/tauri.bundle.conf.json
 
       - name: Package
         id: pkg
@@ -81,11 +81,9 @@ jobs:
           find target/release spikes/target/release app/src-tauri/target/release -maxdepth 1 -name '*.exe' \
             -exec cp {} "dist/${name}/" \; 2>/dev/null || true
           installer=$(find app/src-tauri/target/release/bundle/nsis -name '*.exe' 2>/dev/null | head -1)
-          if command -v ffmpeg > /dev/null; then
-            bin="/c/ProgramData/chocolatey/lib/ffmpeg/tools/ffmpeg/bin"
-            # The real binaries, not Chocolatey's shims on PATH.
-            cp "$bin/ffmpeg.exe" "$bin/ffprobe.exe" "dist/${name}/"
-          fi
+          cp .sidecars/ffmpeg.exe .sidecars/ffprobe.exe "dist/${name}/"
+          cp -r .sidecars/licenses "dist/${name}/licenses"
+          cp LICENSE "dist/${name}/licenses/Framehand-LICENSE.txt"
           [ -f spikes/README.md ] && cp spikes/README.md "dist/${name}/SPIKES.md"
           [ -f docs/TRY-IT.md ] && cp docs/TRY-IT.md "dist/${name}/TRY-IT.md"
           git log -1 --format='Commit: %H%nDate: %cd%nSubject: %s' "$SHA" > "dist/${name}/BUILD.txt"

@@ -3,14 +3,18 @@
 //! Preview and export share [`Compositor::render_frame`], so they produce the
 //! same pixels; golden-frame tests guard that.
 
+pub mod color;
 pub mod compose;
 pub mod export;
 pub mod gpu;
+pub mod scopes;
 pub mod source;
 pub mod text;
 
 pub use compose::Compositor;
-pub use export::{audio_plan, export, ExportOptions, ExportReport};
+pub use export::{
+    audio_plan, export, named_presets, output_size, ExportOptions, ExportReport, NamedPreset,
+};
 pub use source::{FrameSource, MediaSource, Mode};
 
 #[derive(Debug, thiserror::Error)]

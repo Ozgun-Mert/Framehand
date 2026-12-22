@@ -25,9 +25,13 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 framehand-core = { path = "../../crates/framehand-core" }
 framehand-tools = { path = "../../crates/framehand-tools" }
+framehand-media = { path = "../../crates/framehand-media" }
+framehand-render = { path = "../../crates/framehand-render" }
 framehand-agents = { path = "../../crates/framehand-agents" }
 framehand-mcp = { path = "../../crates/framehand-mcp" }
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"

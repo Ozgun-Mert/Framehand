@@ -11,6 +11,7 @@ fn clip(id: &str, src: i64, dur: i64) -> Item {
         name: None,
         media: "med_a".into(),
         source_in: RationalTime::new(src, Rational::fps(30)),
+        effects: vec![],
         duration: dur,
         fit: Fit::Contain,
         transform: Transform::default(),
@@ -387,6 +388,7 @@ fn locked_tracks_refuse_edits() {
         muted: None,
         hidden: None,
         locked: Some(true),
+        volume: None,
     }]))
     .unwrap();
     let err = e.apply(&user(vec![Command::Delete {

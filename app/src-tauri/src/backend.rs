@@ -410,6 +410,139 @@ impl Backend {
         Ok(self.tool(project, name, args)?.text)
     }
 
+    fn with_ws<T>(&self, project: &Path, f: impl FnOnce(&mut Workspace) -> Res<T>) -> Res<T> {
+        let w = self.workspace(project)?;
+        let mut w = w.lock().map_err(err)?;
+        f(&mut w)
+    }
+
+    /// The whole timeline as stored (the editor draws from it).
+    pub fn timeline(&self, project: &Path, video: &str) -> Res<Value> {
+        let tl = Project::open(project)
+            .map_err(err)?
+            .load_timeline(video)
+            .map_err(err)?;
+        serde_json::to_value(tl).map_err(err)
+    }
+
+    /// Edit commands as one undo step, as the user.
+    pub fn edit(
+        &self,
+        project: &Path,
+        video: &str,
+        commands: Value,
+        expect: Option<Value>,
+        label: Option<String>,
+    ) -> Res<String> {
+        let mut args = json!({"video": video, "commands": commands});
+        if let Some(e) = expect {
+            args["expect"] = e;
+        }
+        if let Some(l) = label {
+            args["label"] = json!(l);
+        }
+        Ok(self.tool(project, "edit", args)?.text)
+    }
+
+    pub fn media(&self, project: &Path) -> Res<Value> {
+        let p = Project::open(project).map_err(err)?;
+        serde_json::to_value(p.media().map_err(err)?).map_err(err)
+    }
+
+    /// A picture of a media file at `secs`, `width` pixels wide, as a data URL
+    /// (media bin thumbnails and the source monitor).
+    pub fn media_frame(&self, project: &Path, media: &str, secs: f64, width: u32) -> Res<String> {
+        use base64::Engine;
+        let p = Project::open(project).map_err(err)?;
+        let rec = p.media_record(media).map_err(err)?;
+        let path = p.media_path(&rec);
+        let (Some(w), Some(h)) = (rec.info.width, rec.info.height) else {
+            return Err("this media has no picture".into());
+        };
+        let width = width.clamp(16, 1920);
+        let height = ((width as u64 * h as u64 / w.max(1) as u64) as u32).max(2);
+        let sc = framehand_media::Sidecar::locate().map_err(err)?;
+        let img = if rec.kind == framehand_core::media::MediaKind::Video {
+            let rate = rec.info.fps.unwrap_or(Rational::fps(30));
+            let index = rate.secs_to_frames(secs.max(0.0));
+            framehand_media::decode_frame(&sc, &path, index, rate, (width, height)).map_err(err)?
+        } else {
+            framehand_media::decode_image(&sc, &path, (width, height)).map_err(err)?
+        };
+        Ok(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(framehand_tools::png_bytes(&img))
+        ))
+    }
+
+    /// Audio peaks of a media file for drawing waveforms.
+    pub fn media_peaks(&self, project: &Path, media: &str, buckets: usize) -> Res<Vec<f32>> {
+        let p = Project::open(project).map_err(err)?;
+        let rec = p.media_record(media).map_err(err)?;
+        if !rec.info.has_audio() {
+            return Ok(vec![]);
+        }
+        let secs = rec.info.duration_secs.unwrap_or(0.0);
+        let sc = framehand_media::Sidecar::locate().map_err(err)?;
+        framehand_media::peaks(&sc, &p.media_path(&rec), buckets.clamp(1, 20_000), secs)
+            .map_err(err)
+    }
+
+    /// One program-monitor frame as raw RGBA, after an 8-byte header with
+    /// the width and height (little-endian u32 each).
+    pub fn frame_raw(&self, project: &Path, video: &str, frame: i64, width: u32) -> Res<Vec<u8>> {
+        let img = self.with_ws(project, |w| w.frame_rgba(video, frame, width).map_err(err))?;
+        let mut out = Vec::with_capacity(8 + img.data.len());
+        out.extend_from_slice(&img.width.to_le_bytes());
+        out.extend_from_slice(&img.height.to_le_bytes());
+        out.extend_from_slice(&img.data);
+        Ok(out)
+    }
+
+    /// The video's sound as WAV bytes for playback.
+    pub fn preview_mix(&self, project: &Path, video: &str) -> Res<Vec<u8>> {
+        let path = self.with_ws(project, |w| w.preview_mix(video).map_err(err))?;
+        std::fs::read(path).map_err(err)
+    }
+
+    /// Histogram, waveform and vectorscope of a frame.
+    pub fn scopes(&self, project: &Path, video: &str, frame: i64) -> Res<Value> {
+        use base64::Engine;
+        let img = self.with_ws(project, |w| w.frame_rgba(video, frame, 480).map_err(err))?;
+        let png = |i: &framehand_media::RgbaImage| {
+            format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(framehand_tools::png_bytes(i))
+            )
+        };
+        let wave = framehand_render::scopes::waveform(&img, 256, 128);
+        let vec = framehand_render::scopes::vectorscope(&img, 128);
+        Ok(json!({
+            "histogram": framehand_render::scopes::histogram(&img),
+            "waveform": png(&wave),
+            "vectorscope": png(&vec),
+        }))
+    }
+
+    pub fn presets(&self) -> Value {
+        serde_json::to_value(framehand_render::named_presets()).unwrap_or_default()
+    }
+
+    pub fn luts(&self, project: &Path) -> Res<Vec<String>> {
+        self.with_ws(project, |w| Ok(w.luts()))
+    }
+
+    pub fn jobs(&self, project: &Path) -> Res<Value> {
+        self.with_ws(project, |w| serde_json::to_value(w.jobs()).map_err(err))
+    }
+
+    pub fn cancel_job(&self, project: &Path, id: &str) -> Res<()> {
+        self.with_ws(project, |w| {
+            w.cancel_job(id);
+            Ok(())
+        })
+    }
+
     pub fn stop(&self, project: &Path, video: &str) {
         if let Some(h) = self
             .stops
