@@ -229,6 +229,21 @@ pub fn all() -> Vec<ToolSpec> {
             read_only: false,
         },
         ToolSpec {
+            name: "generation_import",
+            description: "Download a clip, picture or sound you generated with a connected service (Higgsfield) into the project's media, with its prompt and model recorded. Use the result's https address.",
+            schema: obj(json!({
+                "url": {"type": "string", "description": "https address of the generated file."},
+                "prompt": {"type": "string"},
+                "model": {"type": "string", "description": "The service's model name."},
+                "source": {"type": "string", "description": "Service name, default higgsfield."},
+                "job": {"type": "string", "description": "The service's id for the generation."},
+                "characters": {"type": "array", "items": {"type": "string"}, "description": "Character ids from memory that appear in it."},
+                "name": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}}
+            }), &["url", "prompt", "model"]),
+            read_only: false,
+        },
+        ToolSpec {
             name: "lut_import",
             description: "Copy a 3D LUT (.cube) into the project's luts/ folder for lut effects.",
             schema: obj(json!({"path": {"type": "string"}}), &["path"]),

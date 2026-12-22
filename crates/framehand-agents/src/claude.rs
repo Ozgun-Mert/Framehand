@@ -76,6 +76,11 @@ pub fn args(cfg: &SessionConfig, mcp_config: &std::path::Path) -> Vec<String> {
     a.push(BUILTIN_TOOLS.join(","));
     a.push("--permission-mode".into());
     a.push("default".into());
+    // Anything not pre-approved comes to Framehand as a control request on
+    // stdout (see `permission`): remote tools the user turned on ask the
+    // user, everything else is refused.
+    a.push("--permission-prompt-tool".into());
+    a.push("stdio".into());
     if !cfg.system_prompt.is_empty() {
         a.push("--append-system-prompt".into());
         a.push(cfg.system_prompt.clone());
@@ -104,11 +109,14 @@ impl ClaudeDriver {
     pub fn start(cfg: SessionConfig) -> AgentResult<Self> {
         std::fs::create_dir_all(&cfg.workdir)?;
         let mcp_cfg = cfg.workdir.join(".framehand-mcp.json");
-        let servers = json!({"mcpServers": {MCP_SERVER_NAME: {
+        let mut servers = json!({"mcpServers": {MCP_SERVER_NAME: {
             "type": "stdio",
             "command": cfg.mcp_command,
             "args": cfg.mcp_args,
         }}});
+        for r in &cfg.remote {
+            servers["mcpServers"][r.name.as_str()] = json!({"type": "http", "url": r.url});
+        }
         std::fs::write(
             &mcp_cfg,
             serde_json::to_vec_pretty(&servers).unwrap_or_default(),
@@ -230,6 +238,37 @@ pub(crate) fn map_line(
     false
 }
 
+/// The answer to one control request from Claude Code. `can_use_tool` is
+/// allowed only for a remote server's tool the user OKs (or pre-approved);
+/// any other request is refused.
+pub(crate) fn permission(cfg: &SessionConfig, v: &Value) -> (Value, Option<AgentEvent>) {
+    let id = v["request_id"].clone();
+    let req = &v["request"];
+    if req["subtype"] != "can_use_tool" {
+        return (
+            json!({"type": "control_response", "response": {"subtype": "error",
+                "request_id": id, "error": "not supported by Framehand"}}),
+            None,
+        );
+    }
+    let tool = req["tool_name"].as_str().unwrap_or_default();
+    let input = &req["input"];
+    let ok = cfg.approve(tool, input).unwrap_or(false);
+    let decision = if ok {
+        json!({"behavior": "allow", "updatedInput": input})
+    } else {
+        json!({"behavior": "deny", "message": "Framehand didn't allow this tool. Use Framehand's tools."})
+    };
+    (
+        json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": id, "response": decision}}),
+        Some(AgentEvent::ApprovalRequested {
+            what: tool.to_string(),
+            approved: ok,
+        }),
+    )
+}
+
 impl Driver for ClaudeDriver {
     fn send(&mut self, prompt: &str, on_event: &mut dyn FnMut(AgentEvent)) -> AgentResult<()> {
         let line = json!({"type": "user", "message": {"role": "user",
@@ -252,6 +291,19 @@ impl Driver for ClaudeDriver {
             let Ok(v) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
+            if v["type"] == "control_request" {
+                let (reply, ev) = permission(&self.cfg, &v);
+                if let Some(e) = ev {
+                    on_event(e);
+                }
+                let reply = reply.to_string();
+                log_line(&self.cfg.raw_log, ">>", &reply);
+                writeln!(self.stdin, "{reply}").map_err(|_| AgentError::Exited("claude".into()))?;
+                self.stdin
+                    .flush()
+                    .map_err(|_| AgentError::Exited("claude".into()))?;
+                continue;
+            }
             let mut evs = Vec::new();
             let done = self.map(&v, &mut evs);
             for e in evs {
@@ -294,6 +346,8 @@ mod tests {
             model: Some("sonnet".into()),
             system_prompt: "You edit video vid_1.".into(),
             raw_log: None,
+            remote: vec![],
+            approver: None,
         }
     }
 

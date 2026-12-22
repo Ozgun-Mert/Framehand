@@ -5,6 +5,8 @@
 mod m3;
 mod m5;
 mod m6;
+mod m7;
+pub use m7::check_url;
 pub mod specs;
 pub mod timearg;
 mod validate;
@@ -555,6 +557,7 @@ impl Workspace {
             "effect_remove" => self.effect_remove(args),
             "adjustment_add" => self.adjustment_add(args),
             "lut_import" => self.lut_import(args),
+            "generation_import" => self.generation_import(args),
             "track_set" => self.track_set(args),
             "export_presets" => self.export_presets(),
             "export_otio" => self.export_otio(args),

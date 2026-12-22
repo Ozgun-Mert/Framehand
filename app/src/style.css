@@ -122,3 +122,6 @@ button.on-bad { background: var(--bad); border-color: var(--bad); color: #fff; }
 .jobs li { border-top: 1px solid var(--line); padding-top: 4px; }
 progress { flex: 1; }
 .banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 14px; background: #3a2a20; border-bottom: 1px solid #5a3a28; font-size: 13px; }
+
+.approval { border: 1px solid var(--accent, #6b8cff); border-radius: 8px; padding: 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.approval pre { max-height: 160px; overflow: auto; margin: 0; font-size: 12px; white-space: pre-wrap; }

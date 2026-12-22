@@ -201,3 +201,41 @@ on the same video. "Agent" docks the chat on the right to watch it edit live.
 - **Safety:** agents started from Framehand only get Framehand's own tools, no
   shell, files or web. Try a new build in Windows Sandbox first if you want
   to be extra careful.
+
+## 8. Generation with Higgsfield (M7)
+
+Agents can make clips and pictures with Higgsfield, using your own Higgsfield
+subscription. Framehand never sees your Higgsfield login and uses no API key:
+you sign in once inside Claude Code or Codex, and they keep the sign-in.
+
+1. Sign in to Higgsfield's MCP server in the CLI you use, in a terminal:
+
+   Claude Code:
+
+   ```sh
+   claude mcp add --transport http --scope user higgsfield https://mcp.higgsfield.ai/mcp
+   claude
+   ```
+
+   then type `/mcp`, pick `higgsfield` and sign in in the browser that opens.
+
+   Codex:
+
+   ```sh
+   codex mcp add higgsfield --url https://mcp.higgsfield.ai/mcp
+   codex mcp login higgsfield
+   ```
+
+2. In Framehand, Settings > Generation, pick a mode:
+   - **Ask me before each generation:** each Higgsfield call shows its prompt
+     in the chat with Allow and Deny, because each one spends your Higgsfield
+     credits. Stop answers Deny to anything still waiting.
+   - **Generate without asking:** the agent uses Higgsfield whenever it needs to.
+   - **Off**, or no mode picked yet: agents don't get Higgsfield at all and make
+     every video with Framehand's own tools.
+3. Ask the agent for a clip. When it's ready, the agent brings it into the
+   project with `generation_import`; it shows up in the media bin with its
+   prompt, model and the characters in it, tagged "generated".
+
+Claude Code's and Codex's own tools stay off, so Higgsfield is the only
+outside service an agent can reach, and only once you've picked a mode.

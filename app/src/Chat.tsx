@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AgentEvent, api, ChatEntry, Checkpoint, CliInfo, CliName, errText, onAgentDone, onAgentEvent, VideoState,
+  AgentEvent, api, ApprovalAsk, ChatEntry, Checkpoint, CliInfo, CliName, errText, onAgentDone, onAgentEvent,
+  onApprovalAsk, VideoState,
 } from "./api";
 import type { Route } from "./App";
 import { fmtTime, Proposals } from "./Project";
@@ -67,6 +68,7 @@ export default function Chat({ project, video, go, docked }: { project: string; 
   const [cps, setCps] = useState<Checkpoint[]>([]);
   const [showSummary, setShowSummary] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
+  const [asks, setAsks] = useState<ApprovalAsk[]>([]);
 
   useEffect(() => {
     api.chatHistory(project, video).then((h) => {
@@ -91,8 +93,14 @@ export default function Chat({ project, video, go, docked }: { project: string; 
       if (err) setError(err);
       api.checkpoints(project, video).then(setCps);
     });
-    return () => { a.then((f) => f()); b.then((f) => f()); };
+    const c = onApprovalAsk((ask) => { if (ask.video === video) setAsks((x) => [...x, ask]); });
+    return () => { a.then((f) => f()); b.then((f) => f()); c.then((f) => f()); };
   }, [project, video]);
+
+  const answer = async (ask: ApprovalAsk, allow: boolean) => {
+    setAsks((x) => x.filter((y) => y.id !== ask.id));
+    try { await api.answerApproval(ask.id, allow); } catch (e) { setError(errText(e)); }
+  };
 
   useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [entries]);
 
@@ -154,6 +162,17 @@ export default function Chat({ project, video, go, docked }: { project: string; 
           {entries.map((x, i) => x.role === "user"
             ? <div key={i} className="bubble user">{x.text}{x.deep_check && <span className="tag">deep check</span>}</div>
             : x.event ? <Event key={i} e={x.event} /> : null)}
+          {asks.map((ask) => (
+            <div key={ask.id} className="approval">
+              <strong>Allow {ask.server} to run {ask.tool}?</strong>
+              <span className="muted small">This uses your {ask.server} subscription.</span>
+              <pre>{JSON.stringify(ask.input, null, 2)}</pre>
+              <div className="row">
+                <button className="primary" onClick={() => answer(ask, true)}>Allow</button>
+                <button onClick={() => answer(ask, false)}>Deny</button>
+              </div>
+            </div>
+          ))}
           {busy && <div className="log muted">working…</div>}
         </div>
         {error && <p className="error">{error}</p>}

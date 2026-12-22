@@ -166,3 +166,47 @@ fn editor_monitor_sound_scopes_and_edits() {
         Err(e) => panic!("{e}"),
     }
 }
+
+/// M7: a Higgsfield call waits for the user's answer in the app; Stop says no.
+#[test]
+fn approvals_wait_for_the_user() {
+    use framehand_agents::ApprovalAsk;
+    use std::sync::{mpsc, Arc};
+    let tmp = tempfile::tempdir().unwrap();
+    let b = Arc::new(backend(tmp.path()));
+    // Not chosen yet: agents get no Higgsfield.
+    assert!(!b.settings().higgsfield_on());
+    assert!(b.set_higgsfield_mode("maybe").is_err());
+    assert!(b.set_higgsfield_mode("auto").unwrap().higgsfield_on());
+    assert!(!b.set_higgsfield_mode("off").unwrap().higgsfield_on());
+    let s = b.set_higgsfield_mode("ask").unwrap();
+    assert!(s.higgsfield_on() && s.higgsfield_mode == "ask");
+    let (tx, rx) = mpsc::channel();
+    b.approvals.set_notify(move |v| tx.send(v).unwrap());
+    let ask = ApprovalAsk {
+        server: "higgsfield".into(),
+        tool: "generate_video".into(),
+        input: serde_json::json!({"prompt": "fox"}),
+    };
+    for allow in [true, false] {
+        let (b2, a2) = (b.clone(), ask.clone());
+        let t = std::thread::spawn(move || b2.approvals.ask("chat", "vid_1", &a2));
+        let shown = rx.recv().unwrap();
+        assert_eq!(shown["tool"], "generate_video");
+        assert_eq!(shown["input"]["prompt"], "fox");
+        b.approvals
+            .answer(shown["id"].as_u64().unwrap(), allow)
+            .unwrap();
+        assert_eq!(t.join().unwrap(), allow);
+    }
+    // Stop answers no for that chat.
+    let (b2, a2) = (b.clone(), ask.clone());
+    let t = std::thread::spawn(move || b2.approvals.ask("chat", "vid_1", &a2));
+    let shown = rx.recv().unwrap();
+    b.approvals.deny_chat("chat");
+    assert!(!t.join().unwrap());
+    assert!(b
+        .approvals
+        .answer(shown["id"].as_u64().unwrap(), true)
+        .is_err());
+}

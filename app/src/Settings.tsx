@@ -67,7 +67,27 @@ export default function SettingsView() {
       <h2>Speech and voices</h2>
       <section className="card">
         <p className="muted">Captions use whisper. Its model downloads the first time you caption a video.
-          Voices use Kokoro, a separate program; see docs/TRY-IT.md for setting it up.</p>
+          Voices use Kokoro, which comes with Framehand.</p>
+      </section>
+      <h2>Generation (Higgsfield)</h2>
+      <section className="card">
+        <p className="muted">Agents can make clips and pictures with Higgsfield, using your own Higgsfield
+          subscription. Framehand never sees your Higgsfield login: you sign in once inside Claude Code or Codex.
+          See docs/TRY-IT.md, section 8.</p>
+        <label className="field">
+          <span>Mode</span>
+          <select value={s?.higgsfield_mode || ""} onChange={async (e) => setS(await api.setHiggsfieldMode(e.target.value))}>
+            {!s?.higgsfield_mode && <option value="">Not chosen (agents don't use Higgsfield)</option>}
+            <option value="off">Off (agents make videos with Framehand's own tools)</option>
+            <option value="ask">Ask me before each generation</option>
+            <option value="auto">Generate without asking</option>
+          </select>
+        </label>
+        <p className="muted small">
+          {s?.higgsfield_mode === "auto" ? "Agents generate without asking, and each generation spends your Higgsfield credits."
+            : s?.higgsfield_mode === "ask" ? "Each generation shows its prompt in the chat with Allow and Deny."
+            : "Until you pick a mode, agents make every video with Framehand's own tools, without Higgsfield."}
+        </p>
       </section>
     </div>
   );

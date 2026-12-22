@@ -4,7 +4,10 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 export type CliName = "claude" | "codex";
 
-export interface Settings { projects_dir: string; hardware: string; playback_proxies: boolean }
+export interface Settings { projects_dir: string; hardware: string; playback_proxies: boolean; higgsfield_mode: "" | "off" | "ask" | "auto" }
+
+/** A Higgsfield call waiting for the user's OK (M7). */
+export interface ApprovalAsk { id: number; video: string; server: string; tool: string; input: unknown }
 export interface CliInfo { cli: CliName; label: string; path: string | null; version: string | null }
 export interface ProjectEntry { path: string; name: string; videos: number; format: string }
 export interface VideoEntry { id: string; name: string; duration: number; rev: number }
@@ -40,6 +43,8 @@ export const api = {
   appStatus: () => invoke<{ crashed_last_time: boolean; logs: string }>("app_status"),
   setHardware: (hardware: string) => invoke<Settings>("set_hardware", { hardware }),
   setPlaybackProxies: (on: boolean) => invoke<Settings>("set_playback_proxies", { on }),
+  setHiggsfieldMode: (mode: string) => invoke<Settings>("set_higgsfield_mode", { mode }),
+  answerApproval: (id: number, allow: boolean) => invoke<void>("answer_approval", { id, allow }),
   hardwareFound: () => invoke<string[]>("hardware_found"),
   setProjectsDir: (dir: string) => invoke<Settings>("set_projects_dir", { dir }),
   clis: () => invoke<CliInfo[]>("clis"),
@@ -140,4 +145,8 @@ export function onAgentDone(f: (video: string, error: string | null) => void): P
 
 export function errText(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}
+
+export function onApprovalAsk(f: (a: ApprovalAsk) => void): Promise<UnlistenFn> {
+  return listen<ApprovalAsk>("approval-ask", (m) => f(m.payload));
 }

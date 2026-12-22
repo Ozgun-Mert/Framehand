@@ -31,6 +31,8 @@ fn setup(root: &Path, video: &str, cli: Cli) -> ChatSetup {
         mcp_command: FAKE.into(),
         mcp_prefix: vec!["mcp".into()],
         raw_log: None,
+        remote: vec![],
+        approver: None,
     }
 }
 
@@ -160,4 +162,49 @@ fn stop_ends_a_turn() {
     let (_, r) = turn(&mut s, "after stop");
     assert!(r.is_err());
     turn(&mut s, "and again").1.unwrap();
+}
+
+/// M7: a remote generation server's tools ask the user; a "no" or a server
+/// that isn't turned on refuses them; built-in tools are always refused.
+#[test]
+fn remote_generation_tools_ask_the_user() {
+    use framehand_agents::{higgsfield, ApprovalAsk, Approver};
+    use std::sync::{Arc, Mutex};
+    for cli in [Cli::Claude, Cli::Codex] {
+        for (on, yes) in [(true, true), (true, false), (false, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let (root, vid) = project(dir.path());
+            let asked: Arc<Mutex<Vec<ApprovalAsk>>> = Arc::default();
+            let mut st = setup(&root, &vid, cli);
+            if on {
+                st.remote = vec![higgsfield()];
+            }
+            let a = asked.clone();
+            st.approver = Some(Approver(Arc::new(move |ask: &ApprovalAsk| {
+                a.lock().unwrap().push(ask.clone());
+                yes
+            })));
+            let mut s = ChatSession::new(st);
+            let (evs, r) = turn(&mut s, "Title: Fox\ngenerate a clip");
+            r.unwrap();
+            let asked = asked.lock().unwrap();
+            let gen = evs.iter().find_map(|e| match e {
+                AgentEvent::ApprovalRequested { what, approved }
+                    if what.contains("generate_video") =>
+                {
+                    Some(*approved)
+                }
+                _ => None,
+            });
+            assert_eq!(gen, Some(on && yes), "{cli:?} on={on} yes={yes} {evs:?}");
+            if on {
+                assert_eq!(asked.len(), 1, "{cli:?}");
+                assert_eq!(asked[0].server, "higgsfield");
+                assert_eq!(asked[0].tool, "generate_video");
+                assert_eq!(asked[0].input["prompt"], "a red fox at dawn");
+            } else {
+                assert!(asked.is_empty(), "{cli:?}: nothing to ask when it's off");
+            }
+        }
+    }
 }

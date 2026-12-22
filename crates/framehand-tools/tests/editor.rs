@@ -218,3 +218,59 @@ fn tool_arguments_stay_inside_the_project() {
     let e = fails(&mut ws, "lut_import", json!({"path": secret}));
     assert!(e.contains(".cube"), "{e}");
 }
+
+/// M7: generated media comes in with its prompt, model and source recorded,
+/// and only from public https addresses.
+#[test]
+fn generated_media_is_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Project::create(dir.path(), "Gen", Format::new(320, 180, Rational::fps(25)))
+        .unwrap()
+        .root()
+        .to_path_buf();
+    let mut ws = Workspace::open(&root, Author::User).unwrap();
+    for url in [
+        "http://cdn.example.com/a.mp4",
+        "https://127.0.0.1/a.mp4",
+        "https://localhost/x.png",
+    ] {
+        let e = fails(
+            &mut ws,
+            "generation_import",
+            json!({"url": url, "prompt": "fox", "model": "m"}),
+        );
+        assert!(e.contains("https") || e.contains("public"), "{e}");
+    }
+    // A generated picture already on disk (the download itself needs the web).
+    let png = dir.path().join("fox.png");
+    std::fs::write(
+        &png,
+        framehand_tools::png_bytes(&framehand_media::RgbaImage::new(4, 4)),
+    )
+    .unwrap();
+    let t = match ws.import_generated(
+        &png,
+        &json!({"characters": ["mira"], "job": "job_42"}),
+        "a red fox at dawn",
+        "soul",
+        "higgsfield",
+    ) {
+        Ok(o) => o.text,
+        Err(e) if e.to_string().contains("ffmpeg") || e.to_string().contains("ffprobe") => {
+            eprintln!("skipping: {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    assert!(t.contains("imported"), "{t}");
+    let p = Project::open(&root).unwrap();
+    let rec = p.media().unwrap().pop().unwrap();
+    let g = rec.generated.unwrap();
+    assert_eq!(g.prompt, "a red fox at dawn");
+    assert_eq!(g.model, "soul");
+    assert_eq!(g.source.as_deref(), Some("higgsfield"));
+    assert_eq!(g.job.as_deref(), Some("job_42"));
+    assert_eq!(g.character_ids, vec!["mira".to_string()]);
+    assert!(rec.tags.iter().any(|t| t == "generated"));
+    assert!(rec.license.unwrap().contains("higgsfield"));
+}

@@ -405,6 +405,8 @@ impl Workspace {
             prompt: text.into(),
             model: format!("{}:{voice}", eng.name),
             character_ids: characters,
+            source: None,
+            job: None,
         });
         self.project.update_media(&rec)?;
         Ok((rec, dur))
