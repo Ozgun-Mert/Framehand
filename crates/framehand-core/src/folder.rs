@@ -74,18 +74,21 @@ pub(crate) fn check_folder_with(
 }
 
 fn hidden(e: &std::fs::DirEntry) -> bool {
-    if e.file_name().to_string_lossy().starts_with('.') {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const HIDDEN: u32 = 0x2;
-        const SYSTEM: u32 = 0x4;
-        if let Ok(m) = e.metadata() {
-            return m.file_attributes() & (HIDDEN | SYSTEM) != 0;
-        }
-    }
+    e.file_name().to_string_lossy().starts_with('.') || marked_hidden(e)
+}
+
+/// Hidden or system files, as Windows marks them.
+#[cfg(windows)]
+fn marked_hidden(e: &std::fs::DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN: u32 = 0x2;
+    const SYSTEM: u32 = 0x4;
+    e.metadata()
+        .is_ok_and(|m| m.file_attributes() & (HIDDEN | SYSTEM) != 0)
+}
+
+#[cfg(not(windows))]
+fn marked_hidden(_: &std::fs::DirEntry) -> bool {
     false
 }
 
