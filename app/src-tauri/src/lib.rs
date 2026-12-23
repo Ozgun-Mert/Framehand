@@ -1,23 +1,29 @@
 //! The Framehand desktop app (plan M4). `main.rs` only calls [`run`].
 
 pub mod backend;
+pub mod sidebar;
 
-use backend::{Backend, CheckpointInfo, ProjectEntry, Res, Settings, VideoState};
+use backend::{Backend, CliModels, FolderPick, Message, Res, Settings, VideoState};
 use framehand_agents::detect::CliInfo;
-use framehand_agents::Cli;
+use framehand_agents::session::Attachment;
 use serde_json::{json, Value};
+use sidebar::{Choice, SidebarProject, VideoRef};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 
 type B<'a> = State<'a, Arc<Backend>>;
 
-fn cli(name: &str) -> Res<Cli> {
-    match name {
-        "claude" => Ok(Cli::Claude),
-        "codex" => Ok(Cli::Codex),
-        o => Err(format!("unknown CLI {o}")),
-    }
+/// Run something slow (FFmpeg, a CLI, a big folder) off the async threads, so
+/// the other screens stay quick.
+async fn slow<T: Send + 'static>(
+    b: B<'_>,
+    f: impl FnOnce(&Backend) -> Res<T> + Send + 'static,
+) -> Res<T> {
+    let b = b.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || f(&b))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Whether Framehand closed properly last time, and where its crash logs go.
@@ -67,11 +73,8 @@ async fn set_hardware(b: B<'_>, hardware: String) -> Res<Settings> {
 
 /// A spoken chat message to text (M8).
 #[tauri::command]
-async fn voice_to_text(b: B<'_>, project: PathBuf, audio: String, ext: String) -> Res<String> {
-    let b = b.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || b.voice_to_text(&project, &audio, &ext))
-        .await
-        .map_err(|e| e.to_string())?
+async fn voice_to_text(b: B<'_>, audio: String, ext: String) -> Res<String> {
+    slow(b, move |b| b.voice_to_text(&audio, &ext)).await
 }
 
 #[tauri::command]
@@ -100,34 +103,155 @@ async fn clis(b: B<'_>) -> Res<Vec<CliInfo>> {
     Ok(b.clis())
 }
 
+/// The model menu as last known. A fresh list follows as `models-changed`.
 #[tauri::command]
-async fn models(b: B<'_>, cli_name: String) -> Res<Vec<String>> {
-    b.models(cli(&cli_name)?)
+async fn models(app: tauri::AppHandle, b: B<'_>) -> Res<Vec<CliModels>> {
+    let now = b.models();
+    let b = b.inner().clone();
+    std::thread::spawn(move || {
+        let _ = app.emit("models-changed", b.refresh_models());
+    });
+    Ok(now)
 }
 
 #[tauri::command]
-async fn projects(b: B<'_>) -> Res<Vec<ProjectEntry>> {
-    b.projects()
+async fn choice(b: B<'_>, project: PathBuf, video: String) -> Res<Option<Choice>> {
+    Ok(b.choice(&project, &video))
 }
 
 #[tauri::command]
-async fn create_project(b: B<'_>, name: String, aspect: String, fps: u32) -> Res<PathBuf> {
-    b.create_project(&name, &aspect, fps)
+async fn set_choice(
+    b: B<'_>,
+    project: Option<PathBuf>,
+    video: Option<String>,
+    choice: Choice,
+) -> Res<()> {
+    b.set_choice(project.as_deref(), video.as_deref(), choice);
+    Ok(())
+}
+
+// ---- the sidebar ----
+
+#[tauri::command]
+async fn sidebar(b: B<'_>) -> Res<Vec<SidebarProject>> {
+    slow(b, |b| b.sidebar()).await
+}
+
+#[tauri::command]
+async fn running(b: B<'_>) -> Res<Vec<VideoRef>> {
+    Ok(b.running())
+}
+
+#[tauri::command]
+async fn pick_folder(b: B<'_>, folder: PathBuf) -> Res<FolderPick> {
+    b.pick_folder(&folder)
+}
+
+#[tauri::command]
+async fn add_folder(b: B<'_>, folder: PathBuf) -> Res<PathBuf> {
+    b.add_folder(&folder, "landscape", 30)
+}
+
+#[tauri::command]
+async fn new_video(
+    b: B<'_>,
+    folder: PathBuf,
+    message: String,
+    aspect: String,
+    fps: u32,
+) -> Res<VideoRef> {
+    b.new_video(&folder, &message, &aspect, fps)
+}
+
+#[tauri::command]
+async fn rename_video(b: B<'_>, project: PathBuf, video: String, name: String) -> Res<()> {
+    b.rename_video(&project, &video, &name)
+}
+
+#[tauri::command]
+async fn delete_video(b: B<'_>, project: PathBuf, video: String) -> Res<()> {
+    slow(b, move |b| b.delete_video(&project, &video)).await
+}
+
+#[tauri::command]
+async fn rename_project(b: B<'_>, project: PathBuf, name: String) -> Res<()> {
+    b.rename_project(&project, &name)
+}
+
+#[tauri::command]
+async fn remove_project(b: B<'_>, project: PathBuf) -> Res<()> {
+    b.remove_project(&project);
+    Ok(())
+}
+
+#[tauri::command]
+async fn pin_project(b: B<'_>, project: PathBuf, on: bool) -> Res<()> {
+    b.pin_project(&project, on);
+    Ok(())
+}
+
+#[tauri::command]
+async fn pin_video(b: B<'_>, project: PathBuf, video: String, on: bool) -> Res<()> {
+    b.pin_video(VideoRef { project, video }, on);
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_project(b: B<'_>, project: PathBuf, open: bool) -> Res<()> {
+    b.open_project(&project, open);
+    Ok(())
+}
+
+#[tauri::command]
+async fn seen(b: B<'_>, project: PathBuf, video: String) -> Res<()> {
+    b.seen(VideoRef { project, video });
+    Ok(())
+}
+
+#[tauri::command]
+async fn folder_of(b: B<'_>, project: PathBuf, video: Option<String>) -> Res<PathBuf> {
+    b.folder_of(&project, video.as_deref())
+}
+
+#[tauri::command]
+async fn attach(b: B<'_>, project: PathBuf, files: Vec<PathBuf>) -> Res<Vec<Attachment>> {
+    slow(b, move |b| b.attach(&project, &files)).await
+}
+
+#[tauri::command]
+async fn keep_pasted(b: B<'_>, name: String, data: String) -> Res<PathBuf> {
+    b.keep_pasted(&name, &data)
+}
+
+#[tauri::command]
+async fn license_asks(b: B<'_>, project: PathBuf) -> Res<Value> {
+    serde_json::to_value(b.license_asks(&project)?).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn license_answer(
+    b: B<'_>,
+    project: PathBuf,
+    media: String,
+    license: Option<String>,
+) -> Res<()> {
+    b.license_answer(&project, &media, license.as_deref())
+}
+
+#[tauri::command]
+async fn restore_before(
+    b: B<'_>,
+    project: PathBuf,
+    video: String,
+    checkpoint: String,
+    message: String,
+) -> Res<()> {
+    b.restore_before(&project, &video, &checkpoint, &message)
 }
 
 #[tauri::command]
 async fn overview(b: B<'_>, project: PathBuf) -> Res<Value> {
     b.overview(&project)
-}
-
-#[tauri::command]
-async fn create_video(
-    b: B<'_>,
-    project: PathBuf,
-    name: String,
-    aspect: Option<String>,
-) -> Res<String> {
-    b.create_video(&project, &name, aspect.as_deref())
 }
 
 #[tauri::command]
@@ -143,11 +267,6 @@ async fn preview(b: B<'_>, project: PathBuf, video: String, frame: i64, width: u
 #[tauri::command]
 async fn chat_history(b: B<'_>, project: PathBuf, video: String) -> Res<Vec<Value>> {
     b.chat_history(&project, &video)
-}
-
-#[tauri::command]
-async fn checkpoints(b: B<'_>, project: PathBuf, video: String) -> Res<Vec<CheckpointInfo>> {
-    b.checkpoints(&project, &video)
 }
 
 #[tauri::command]
@@ -179,25 +298,26 @@ async fn decide_proposal(b: B<'_>, project: PathBuf, id: String, accept: bool) -
 /// Start an agent turn. Returns at once; the turn's events arrive as
 /// `agent-event` and its end as `agent-done`.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 async fn chat_send(
     app: tauri::AppHandle,
     b: B<'_>,
     project: PathBuf,
     video: String,
-    cli_name: String,
-    model: Option<String>,
-    message: String,
-    deep_check: bool,
+    message: Message,
 ) -> Res<()> {
-    let c = cli(&cli_name)?;
     let b = b.inner().clone();
     std::thread::spawn(move || {
         let mut emit = |e: &framehand_agents::AgentEvent| {
-            let _ = app.emit("agent-event", json!({"video": video, "event": e}));
+            let _ = app.emit(
+                "agent-event",
+                json!({"project": project, "video": video, "event": e}),
+            );
         };
-        let result = b.send(&project, &video, c, model, &message, deep_check, &mut emit);
-        let _ = app.emit("agent-done", json!({"video": video, "error": result.err()}));
+        let result = b.send(&project, &video, &message, &mut emit);
+        let _ = app.emit(
+            "agent-done",
+            json!({"project": project, "video": video, "error": result.err()}),
+        );
     });
     Ok(())
 }
@@ -233,7 +353,12 @@ async fn tool_call(b: B<'_>, project: PathBuf, name: String, args: Value) -> Res
 
 #[tauri::command]
 async fn media(b: B<'_>, project: PathBuf) -> Res<Value> {
-    b.media(&project)
+    slow(b, move |b| b.media(&project)).await
+}
+
+#[tauri::command]
+async fn media_details(b: B<'_>, project: PathBuf, media: String) -> Res<Value> {
+    slow(b, move |b| b.media_details(&project, &media)).await
 }
 
 #[tauri::command]
@@ -316,8 +441,11 @@ fn run_mcp(args: &[String]) -> Result<(), String> {
         }
         i += 1;
     }
-    let server =
-        framehand_mcp::FramehandServer::open(&project, &session).map_err(|e| e.to_string())?;
+    // The app is open next to it, so a question to the user can be answered.
+    // Codex gives a tool call 60 seconds.
+    let wait = std::time::Duration::from_secs(45);
+    let server = framehand_mcp::FramehandServer::open_waiting(&project, &session, wait)
+        .map_err(|e| e.to_string())?;
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -370,14 +498,31 @@ pub fn run() {
             set_projects_dir,
             clis,
             models,
-            projects,
-            create_project,
+            choice,
+            set_choice,
+            sidebar,
+            running,
+            pick_folder,
+            add_folder,
+            new_video,
+            rename_video,
+            delete_video,
+            rename_project,
+            remove_project,
+            pin_project,
+            pin_video,
+            open_project,
+            seen,
+            folder_of,
+            attach,
+            keep_pasted,
+            license_asks,
+            license_answer,
+            restore_before,
             overview,
-            create_video,
             video_state,
             preview,
             chat_history,
-            checkpoints,
             history,
             set_auto_approve,
             proposals,
@@ -388,6 +533,7 @@ pub fn run() {
             edit,
             tool_call,
             media,
+            media_details,
             media_frame,
             media_peaks,
             frame_raw,

@@ -73,6 +73,15 @@ fn fingerprint(s: &str) -> String {
     format!("{:016x}", h.finish())
 }
 
+/// A file the user added to a message; it's in the project already.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Attachment {
+    /// Media id.
+    pub media: String,
+    pub name: String,
+    pub kind: String,
+}
+
 pub struct ChatSession {
     setup: ChatSetup,
     driver: Option<Box<dyn Driver>>,
@@ -197,6 +206,17 @@ impl ChatSession {
         deep_check: bool,
         on_event: &mut dyn FnMut(&AgentEvent),
     ) -> AgentResult<()> {
+        self.send_with(message, deep_check, &[], on_event)
+    }
+
+    /// The same, with files the user added to the message.
+    pub fn send_with(
+        &mut self,
+        message: &str,
+        deep_check: bool,
+        files: &[Attachment],
+        on_event: &mut dyn FnMut(&AgentEvent),
+    ) -> AgentResult<()> {
         self.stopped
             .store(false, std::sync::atomic::Ordering::SeqCst);
         let s = self.setup.clone();
@@ -208,12 +228,13 @@ impl ChatSession {
             &project.load_timeline(&s.video)?,
             &format!("before: {}", short(message)),
         )?;
-        project.append_chat(
-            &s.video,
-            &json!({"at": now_secs(), "role": "user", "text": message,
-                "cli": s.cli, "model": s.model, "effort": s.effort,
-                "deep_check": deep_check, "before": before.id}),
-        )?;
+        let mut entry = json!({"at": now_secs(), "role": "user", "text": message,
+            "cli": s.cli, "model": s.model, "effort": s.effort,
+            "deep_check": deep_check, "before": before.id});
+        if !files.is_empty() {
+            entry["files"] = json!(files);
+        }
+        project.append_chat(&s.video, &entry)?;
         let mut log = |e: &AgentEvent| {
             let _ = project.append_chat(
                 &s.video,
@@ -226,10 +247,11 @@ impl ChatSession {
         let mut mentioned: Vec<PathBuf> = vec![];
         let news = notes_since(&earlier);
         let text = format!(
-            "{}{}\n\n{message}",
+            "{}{}\n{}\n{message}",
             news.map(|n| format!("[Since your last turn: {n}]\n"))
                 .unwrap_or_default(),
-            prompt::deep_check_note(deep_check)
+            prompt::deep_check_note(deep_check),
+            attached(files),
         );
         let talked = earlier.iter().any(|e| e["role"] == "user");
         let saved = SavedSession::load(&project, &s.video);
@@ -427,6 +449,20 @@ impl Drop for ChatSession {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+fn attached(files: &[Attachment]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = files
+        .iter()
+        .map(|f| format!("{} \"{}\" ({})", f.media, f.name, f.kind))
+        .collect();
+    format!(
+        "[The user added to this message, already in the project: {}]\n",
+        list.join(", ")
+    )
 }
 
 fn short(message: &str) -> String {

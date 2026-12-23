@@ -85,14 +85,14 @@ pub fn search_transcript(media: &str, t: &stt::Transcript, query: &str) -> Vec<H
     hits
 }
 
-impl Workspace {
-    /// What is said in a short recording (voice prompts in the chat, M8).
-    /// The first use downloads the speech model.
-    pub fn transcribe_voice(&mut self, path: &Path) -> ToolResult<String> {
-        let t = self.transcribe_file(path, None, None)?;
-        Ok(t.text())
-    }
+/// What is said in a short recording (voice prompts in the chat, M8). It needs
+/// no project, so it also works in a new video's message box (M9).
+pub fn transcribe_voice(path: &Path) -> ToolResult<String> {
+    let sc = Sidecar::locate()?;
+    Ok(m3::transcribe(&sc, path, None, None)?.text())
+}
 
+impl Workspace {
     fn cached_transcript(&self, id: &str) -> Option<stt::Transcript> {
         let p = self.transcript_path(id);
         serde_json::from_slice(&std::fs::read(p).ok()?).ok()

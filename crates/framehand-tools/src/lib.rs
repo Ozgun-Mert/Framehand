@@ -9,7 +9,7 @@ mod m7;
 mod m8;
 mod m9;
 pub use m7::check_url;
-pub use m8::{crop_path, search_transcript, subject_x, Hit};
+pub use m8::{crop_path, search_transcript, subject_x, transcribe_voice, Hit};
 pub use m9::LicenseAsk;
 pub mod specs;
 pub mod timearg;
@@ -690,6 +690,11 @@ impl Workspace {
             Some("vertical") => (format.width, format.height) = (1080, 1920),
             Some("square") => (format.width, format.height) = (1080, 1080),
             Some(o) => return bad(format!("unknown format {o}")),
+        }
+        match arg(args, "fps").map(|v| v.as_u64()) {
+            None => {}
+            Some(Some(n @ 1..=240)) => format.fps = framehand_core::Rational::fps(n as u32),
+            Some(_) => return bad("fps must be a whole number from 1 to 240"),
         }
         let memory_version = self.memory_store().version()?;
         let tl = self.project.create_video(s(args, "name")?, Some(format))?;

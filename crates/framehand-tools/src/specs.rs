@@ -52,7 +52,8 @@ pub fn all() -> Vec<ToolSpec> {
             description: "Create a new video (one video = one chat). Returns its id.",
             schema: obj(json!({
                 "name": {"type": "string"},
-                "format": {"type": "string", "enum": ["landscape", "vertical", "square"], "description": "1920x1080, 1080x1920 or 1080x1080 at the project's frame rate. Default: the project format."}
+                "format": {"type": "string", "enum": ["landscape", "vertical", "square"], "description": "1920x1080, 1080x1920 or 1080x1080 at the project's frame rate. Default: the project format."},
+                "fps": {"type": "integer", "minimum": 1, "maximum": 240, "description": "Default: the project's frame rate."}
             }), &["name"]),
             read_only: false,
         },

@@ -775,17 +775,8 @@ impl Workspace {
         range: Option<(f64, f64)>,
         language: Option<&str>,
     ) -> ToolResult<stt::Transcript> {
-        let name = std::env::var("FRAMEHAND_WHISPER_MODEL")
-            .unwrap_or_else(|_| models::DEFAULT_WHISPER_MODEL.to_string());
-        let model = models::whisper_model(&name, &mut |_, _| {})
-            .map_err(|e| ToolError::BadArgs(e.to_string()))?;
         let sc = self.sidecar()?;
-        let opts = stt::SttOptions {
-            language,
-            ..Default::default()
-        };
-        stt::transcribe(&sc, &model, path, range, &opts)
-            .map_err(|e| ToolError::BadArgs(e.to_string()))
+        transcribe(&sc, path, range, language)
     }
 
     pub(crate) fn media_transcribe(&mut self, args: &Value) -> ToolResult<Output> {
@@ -1052,4 +1043,22 @@ fn short_text(s: &str, n: usize) -> String {
     } else {
         format!("{}...", s.chars().take(n).collect::<String>())
     }
+}
+
+/// Speech to text with whisper. The first use downloads the speech model.
+pub(crate) fn transcribe(
+    sc: &Sidecar,
+    path: &Path,
+    range: Option<(f64, f64)>,
+    language: Option<&str>,
+) -> ToolResult<stt::Transcript> {
+    let name = std::env::var("FRAMEHAND_WHISPER_MODEL")
+        .unwrap_or_else(|_| models::DEFAULT_WHISPER_MODEL.to_string());
+    let model = models::whisper_model(&name, &mut |_, _| {})
+        .map_err(|e| ToolError::BadArgs(e.to_string()))?;
+    let opts = stt::SttOptions {
+        language,
+        ..Default::default()
+    };
+    stt::transcribe(sc, &model, path, range, &opts).map_err(|e| ToolError::BadArgs(e.to_string()))
 }

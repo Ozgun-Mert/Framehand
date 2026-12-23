@@ -203,14 +203,16 @@ impl Workspace {
         Ok(())
     }
 
-    /// Sound from the user's folder needs a license on record before its first
-    /// use. An agent's call asks the user in the app and waits a little.
+    /// Sound from the user's folder, or that they attached in the app, needs a
+    /// license on record before its first use. An agent's call asks the user in
+    /// the app and waits a little.
     pub(crate) fn need_license(
         &mut self,
         rec: MediaRecord,
         video: &str,
     ) -> ToolResult<MediaRecord> {
-        if !rec.in_folder || rec.kind != MediaKind::Audio || !no_license(&rec) {
+        let theirs = rec.in_folder || !self.ask_wait.is_zero();
+        if !theirs || rec.kind != MediaKind::Audio || !no_license(&rec) {
             return Ok(rec);
         }
         let refused = format!(
