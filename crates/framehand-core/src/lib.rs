@@ -5,11 +5,13 @@
 //! - [`timeline`]: the OTIO-inspired timeline
 //! - [`commands`] and [`history`]: edits, transactions, undo/redo, conflicts
 //! - [`project`]: project folders on disk with a SQLite search index
+//! - [`folder`]: any of the user's folders as a project, and staying inside it
 //! - [`media`]: media records; [`jobs`]: background job queue
 //! - [`summary`]: compact text views for agents
 
 pub mod commands;
 pub mod effect;
+pub mod folder;
 pub mod history;
 pub mod ids;
 pub mod jobs;

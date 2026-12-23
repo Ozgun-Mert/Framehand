@@ -1,13 +1,20 @@
 // Media bin and source monitor: import files, look through one, mark in and
 // out, and put it on the timeline at the playhead.
-import { useEffect, useState } from "react";
+import { AudioLines } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errText, MediaRecord } from "../api";
 
 interface Props {
   project: string;
-  video: string;
   media: MediaRecord[];
+  /** The folder has more files than Framehand lists. */
+  more: boolean;
+  startDrag: (m: MediaRecord, e: React.PointerEvent) => void;
+  /** Put a file on the timeline, asking for a license first where needed. */
+  addClip: (args: Record<string, unknown>) => Promise<string | null>;
+  /** A file's details were read. */
+  learned: (m: MediaRecord) => void;
   reload: () => void;
   playhead: number;
   fps: number;
@@ -18,16 +25,26 @@ interface Props {
 
 const thumbs = new Map<string, string>();
 
-function Thumb({ project, m }: { project: string; m: MediaRecord }) {
+/** A picture of the file. A file found in the folder is read once it's in
+ * view, not before (plan M9 4). */
+function Thumb({ project, m, learned }: { project: string; m: MediaRecord; learned: (m: MediaRecord) => void }) {
   const key = `${project}|${m.id}`;
+  const box = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState(thumbs.get(key) ?? "");
+  const [seen, setSeen] = useState(false);
   useEffect(() => {
+    const o = new IntersectionObserver((x) => { if (x.some((e) => e.isIntersecting)) { setSeen(true); o.disconnect(); } });
+    if (box.current) o.observe(box.current);
+    return () => o.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!seen) return;
+    if (m.imported_at === 0) { api.mediaDetails(project, m.id).then(learned).catch(() => {}); return; }
     if (src || !m.info.width) return;
     const at = m.kind === "video" ? Math.min(1, (m.info.duration_secs ?? 0) / 2) : 0;
     api.mediaFrame(project, m.id, at, 96).then((u) => { thumbs.set(key, u); setSrc(u); }).catch(() => {});
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (m.kind === "audio") return <div className="thumb audio">♪</div>;
-  return src ? <img className="thumb" src={src} alt="" /> : <div className="thumb" />;
+  }, [key, seen, m.imported_at]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="thumb" ref={box}>{m.kind === "audio" ? <AudioLines size={16} /> : src && <img src={src} alt="" />}</div>;
 }
 
 function secsLabel(s?: number) {
@@ -104,14 +121,15 @@ export default function MediaBin(p: Props) {
       <ul className="bin-list">
         {p.media.map((x) => (
           <li key={x.id} className={x.id === sel ? "on" : ""} onClick={() => setSel(x.id)}
-            draggable onDragStart={(e) => e.dataTransfer.setData("text/framehand-media", x.id)}>
-            <Thumb project={p.project} m={x} />
+            onPointerDown={(e) => p.startDrag(x, e)} title={x.in_folder ? x.path : x.name}>
+            <Thumb project={p.project} m={x} learned={p.learned} />
             <div>
               <div className="name">{x.name}</div>
-              <div className="muted small">{x.kind} {secsLabel(x.info.duration_secs)} {x.license ? `· ${x.license}` : "· no license"}{x.proxy ? " · proxy" : ""}</div>
+              <div className="muted small">{x.kind} {secsLabel(x.info.duration_secs)} {x.license ? `· ${x.license}` : x.in_folder ? (x.kind === "audio" ? "· no license yet" : "") : "· no license"}{x.proxy ? " · proxy" : ""}</div>
             </div>
           </li>
         ))}
+        {p.more && <li className="muted small">This folder has more files than Framehand lists. Put the ones for this project in a folder of their own to see them all.</li>}
         {p.media.length === 0 && <li className="muted small">No media yet. Import video, audio, pictures or SVG.</li>}
       </ul>
       {m && m.kind === "video" && !m.proxy && (m.info.height ?? 0) > 720 && (
@@ -145,12 +163,12 @@ function Source(p: Props & { m: MediaRecord }) {
     const kind = m.kind === "audio" ? "audio" : "video";
     const track = p.track && p.trackKind(p.track) === kind ? p.track : undefined;
     const end = outS ?? (len || undefined);
-    const args: Record<string, unknown> = { video: p.video, media: m.id, at: p.playhead, insert };
+    const args: Record<string, unknown> = { media: m.id, at: p.playhead, insert };
     if (track) args.track = track;
     if (len) { args.source_start = `${inS}s`; }
     if (end !== undefined && end > inS) args.duration = `${(end - inS).toFixed(3)}s`;
     else if (!len) args.duration = `${5}s`;
-    try { p.onDone(await api.tool(p.project, "clip_add", args)); } catch (e) { setError(errText(e)); }
+    try { const said = await p.addClip(args); if (said) p.onDone(said); } catch (e) { setError(errText(e)); }
   };
 
   return (

@@ -129,6 +129,20 @@ jobs:
         run: |
           npm ci
           npm run build
+          npm test
+      # The screens against a stand-in for the Rust side, at three window
+      # widths, in the runner's own Chrome. The pictures are kept to look at.
+      - name: Screens
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: npm run screens
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && !cancelled()
+        with:
+          name: screens
+          path: app/screens/*.png
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

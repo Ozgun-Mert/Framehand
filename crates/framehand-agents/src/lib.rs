@@ -11,6 +11,7 @@ pub mod artifacts;
 pub mod claude;
 pub mod codex;
 pub mod detect;
+pub mod models;
 pub mod prompt;
 pub mod session;
 
@@ -36,6 +37,9 @@ pub enum AgentError {
     Tool(#[from] framehand_tools::ToolError),
     #[error("stopped")]
     Stopped,
+    /// The CLI doesn't have the session Framehand asked it to go on with.
+    #[error("that session is gone")]
+    SessionGone,
 }
 
 pub type AgentResult<T> = Result<T, AgentError>;
@@ -108,6 +112,12 @@ pub enum AgentEvent {
         id: String,
         label: String,
     },
+    /// Something worth a quiet line in the chat, in plain words (M9).
+    Notice {
+        text: String,
+    },
+    /// The user pressed Stop.
+    Stopped,
     /// The turn ended. `usage` is what the CLI reports (tokens, cost).
     TurnDone {
         usage: Option<Value>,
@@ -180,6 +190,10 @@ pub struct SessionConfig {
     pub mcp_args: Vec<String>,
     /// Model to ask for; None keeps the CLI's own default.
     pub model: Option<String>,
+    /// How hard the model works, one of the levels the CLI lists for it.
+    pub effort: Option<String>,
+    /// The CLI's own id of the session to go on with (M9).
+    pub resume: Option<String>,
     /// Framehand's instructions for this chat (plan 6.2).
     pub system_prompt: String,
     /// Append every raw protocol line here (debugging real CLIs).

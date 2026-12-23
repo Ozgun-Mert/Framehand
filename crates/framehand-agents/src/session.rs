@@ -1,14 +1,16 @@
 //! One agent chat for one video (plan 7: project = series, chat = one video).
-//! Starts the CLI on the first message, logs everything to the video's
-//! `chat.jsonl`, imports media the agent generated, and makes a checkpoint at
-//! the end of every turn (RULES 10).
+//! Starts the CLI on the first message, goes on with the CLI's own session
+//! after Stop, a restart or a change of model (M9), logs everything to the video's
+//! `chat.jsonl`, imports media the agent generated, and makes a checkpoint
+//! before and after every turn (RULES 10).
 
 use crate::{
     artifacts, prompt, start, AgentError, AgentEvent, AgentResult, Cli, Driver, SessionConfig,
 };
 use framehand_core::memory::{parse_version, MemoryStore};
 use framehand_core::project::{now_secs, ImportMode, Project};
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::{Arc, Mutex};
@@ -22,6 +24,7 @@ pub struct ChatSetup {
     /// Path of the CLI program.
     pub bin: PathBuf,
     pub model: Option<String>,
+    pub effort: Option<String>,
     /// Program that serves Framehand's MCP tools (the app itself, or
     /// `framehand`), started by the CLI with `mcp --project <dir>`.
     pub mcp_command: PathBuf,
@@ -32,6 +35,51 @@ pub struct ChatSetup {
     pub remote: Vec<crate::RemoteMcp>,
     /// Asks the user before a remote tool runs; None = pre-approved.
     pub approver: Option<crate::Approver>,
+}
+
+/// The CLI session a video's chat goes on with, in `videos/<id>/session.json`.
+/// Only the CLI's own id is kept; the conversation stays with the CLI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct SavedSession {
+    cli: Cli,
+    id: String,
+    /// Fingerprint of the memory the session was told about.
+    #[serde(default)]
+    told: String,
+}
+
+impl SavedSession {
+    fn path(project: &Project, video: &str) -> AgentResult<PathBuf> {
+        Ok(project.video_folder(video)?.join("session.json"))
+    }
+
+    fn load(project: &Project, video: &str) -> Option<Self> {
+        let p = Self::path(project, video).ok()?;
+        serde_json::from_slice(&std::fs::read(p).ok()?).ok()
+    }
+
+    /// Best effort: without it, the next start uses a summary.
+    fn save(&self, project: &Project, video: &str) {
+        if let Ok(p) = Self::path(project, video) {
+            let _ = framehand_core::project::write_json_atomic(&p, self);
+        }
+    }
+}
+
+fn fingerprint(s: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// A file the user added to a message; it's in the project already.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Attachment {
+    /// Media id.
+    pub media: String,
+    pub name: String,
+    pub kind: String,
 }
 
 pub struct ChatSession {
@@ -78,6 +126,10 @@ impl ChatSession {
         &self.setup
     }
 
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     pub fn is_running(&self) -> bool {
         self.driver.is_some()
     }
@@ -90,11 +142,13 @@ impl ChatSession {
         }
     }
 
-    fn config(&self) -> AgentResult<SessionConfig> {
+    /// What to start the CLI with, and the part of its instructions that can
+    /// change during a chat.
+    fn config(&self, resume: Option<String>) -> AgentResult<(SessionConfig, String)> {
         let s = &self.setup;
         let project = Project::open(&s.project)?;
         let tl = project.load_timeline(&s.video)?;
-        let store = MemoryStore::new(&s.project);
+        let store = MemoryStore::new(project.root());
         let memory = match tl.memory_version.as_deref().and_then(parse_version) {
             Some(v) => store.at(v)?,
             None => store.current()?,
@@ -103,35 +157,46 @@ impl ChatSession {
             project_name: &project.info().name,
             timeline: &tl,
             memory: &memory,
+            named: project.named_by(&s.video).is_some(),
+            folder: project.is_folder_project(),
         });
-        let mut system_prompt = system_prompt;
+        let mut generation = String::new();
         if !s.remote.is_empty() {
             let names: Vec<&str> = s.remote.iter().map(|r| r.name.as_str()).collect();
-            system_prompt.push_str(&format!(
-                "\n\nGeneration: the user connected {} with their own subscription. \
+            generation = format!(
+                "Generation: the user connected {} with their own subscription. \
                  Generate only what the video needs; the user may be asked to allow each call. \
                  When a clip, picture or sound is ready, bring it into the project with \
                  generation_import (its https address, the prompt, the model, and the ids of \
                  characters from memory that appear in it), then edit with it like any media.",
                 names.join(", ")
-            ));
+            );
         }
+        let changing = prompt::changing_part(&memory, &generation);
+        let system_prompt = if generation.is_empty() {
+            system_prompt
+        } else {
+            format!("{system_prompt}\n\n{generation}")
+        };
         let mut mcp_args = s.mcp_prefix.clone();
         mcp_args.push("--project".into());
         mcp_args.push(absolute(&s.project).to_string_lossy().into_owned());
         mcp_args.push("--session".into());
         mcp_args.push(format!("{}-{}", s.cli.program(), s.video));
-        Ok(SessionConfig {
+        let cfg = SessionConfig {
             bin: s.bin.clone(),
             workdir: project.agent_dir(&s.video),
             mcp_command: s.mcp_command.clone(),
             mcp_args,
             model: s.model.clone(),
+            effort: s.effort.clone(),
+            resume,
             system_prompt,
             raw_log: s.raw_log.clone(),
             remote: s.remote.clone(),
             approver: s.approver.clone(),
-        })
+        };
+        Ok((cfg, changing))
     }
 
     /// Send one message and stream the turn's events. Returns when the turn ends.
@@ -141,15 +206,35 @@ impl ChatSession {
         deep_check: bool,
         on_event: &mut dyn FnMut(&AgentEvent),
     ) -> AgentResult<()> {
+        self.send_with(message, deep_check, &[], on_event)
+    }
+
+    /// The same, with files the user added to the message.
+    pub fn send_with(
+        &mut self,
+        message: &str,
+        deep_check: bool,
+        files: &[Attachment],
+        on_event: &mut dyn FnMut(&AgentEvent),
+    ) -> AgentResult<()> {
         self.stopped
             .store(false, std::sync::atomic::Ordering::SeqCst);
         let s = self.setup.clone();
         let project = Project::open(&s.project)?;
-        project.append_chat(
-            &s.video,
-            &json!({"at": now_secs(), "role": "user", "text": message,
-                "cli": s.cli, "model": s.model, "deep_check": deep_check}),
+        let earlier = project.chat(&s.video)?;
+        // The way back from this message: the video as it is now, with any
+        // edits made by hand since the last turn.
+        let before = project.checkpoint_now(
+            &project.load_timeline(&s.video)?,
+            &format!("before: {}", short(message)),
         )?;
+        let mut entry = json!({"at": now_secs(), "role": "user", "text": message,
+            "cli": s.cli, "model": s.model, "effort": s.effort,
+            "deep_check": deep_check, "before": before.id});
+        if !files.is_empty() {
+            entry["files"] = json!(files);
+        }
+        project.append_chat(&s.video, &entry)?;
         let mut log = |e: &AgentEvent| {
             let _ = project.append_chat(
                 &s.video,
@@ -157,52 +242,124 @@ impl ChatSession {
             );
             on_event(e);
         };
-        if self.driver.is_none() {
-            let cfg = self.config()?;
-            match start(s.cli, cfg) {
-                Ok(d) => {
-                    *self.killer.lock().expect("kill slot") = Some(d.killer());
-                    self.driver = Some(d);
-                }
-                Err(e) => {
-                    log(&AgentEvent::Error {
-                        message: e.to_string(),
+        let workdir = project.agent_dir(&s.video);
+        let files_before = artifacts::snapshot(&workdir);
+        let mut mentioned: Vec<PathBuf> = vec![];
+        let news = notes_since(&earlier);
+        let text = format!(
+            "{}{}\n{}\n{message}",
+            news.map(|n| format!("[Since your last turn: {n}]\n"))
+                .unwrap_or_default(),
+            prompt::deep_check_note(deep_check),
+            attached(files),
+        );
+        let talked = earlier.iter().any(|e| e["role"] == "user");
+        let saved = SavedSession::load(&project, &s.video);
+        let mut resume = saved
+            .as_ref()
+            .filter(|x| x.cli == s.cli)
+            .map(|x| x.id.clone());
+        let result = loop {
+            let (cfg, changing) = self.config(resume.clone())?;
+            let told = fingerprint(&changing);
+            let mut intro = String::new();
+            // A session keeps the instructions it started with.
+            if (self.driver.is_some() || resume.is_some())
+                && saved.as_ref().is_some_and(|x| x.told != told)
+            {
+                intro = format!(
+                    "[The project's memory or settings changed since you started. They are now:\n{}]\n",
+                    changing.trim()
+                );
+            }
+            if self.driver.is_none() {
+                if resume.is_none() && talked {
+                    // A session that never saw this chat.
+                    let who = s.cli.label();
+                    log(&AgentEvent::Notice {
+                        text: match &saved {
+                            Some(x) if x.cli != s.cli => {
+                                format!("{who} took over with a summary of this chat.")
+                            }
+                            _ => {
+                                format!("{who} started a new session with a summary of this chat.")
+                            }
+                        },
                     });
-                    return Err(e);
+                    intro = format!("{}\n", prompt::chat_summary(&earlier));
+                }
+                match start(s.cli, cfg) {
+                    Ok(d) => {
+                        *self.killer.lock().expect("kill slot") = Some(d.killer());
+                        self.driver = Some(d);
+                    }
+                    Err(AgentError::SessionGone) if resume.take().is_some() => continue,
+                    Err(e) => {
+                        log(&AgentEvent::Error {
+                            message: e.to_string(),
+                        });
+                        return Err(e);
+                    }
                 }
             }
-        }
-        let workdir = project.agent_dir(&s.video);
-        let before = artifacts::snapshot(&workdir);
-        let text = format!("{}\n\n{message}", prompt::deep_check_note(deep_check));
-        let mut mentioned: Vec<PathBuf> = vec![];
-        let result = {
+            // Stop can be pressed while the CLI is still starting.
+            if self.is_stopped() {
+                break Err(AgentError::Stopped);
+            }
+            if let Some(x) = saved.as_ref().filter(|x| x.cli == s.cli && x.told != told) {
+                let mut x = x.clone();
+                x.told = told.clone();
+                x.save(&project, &s.video);
+            }
             let driver = self.driver.as_mut().expect("started");
-            driver.send(&text, &mut |e| {
-                if let AgentEvent::Text { text } = &e {
-                    mentioned.extend(artifacts::paths_in_text(text));
+            let sent = driver.send(&format!("{intro}{text}"), &mut |e| {
+                match &e {
+                    AgentEvent::Text { text } => mentioned.extend(artifacts::paths_in_text(text)),
+                    AgentEvent::Started {
+                        session_id: Some(id),
+                        ..
+                    } => {
+                        SavedSession {
+                            cli: s.cli,
+                            id: id.clone(),
+                            told: told.clone(),
+                        }
+                        .save(&project, &s.video);
+                    }
+                    _ => {}
                 }
                 log(&e);
-            })
+            });
+            match sent {
+                Err(AgentError::SessionGone) if !self.is_stopped() && resume.is_some() => {
+                    if let Some(mut d) = self.driver.take() {
+                        d.stop();
+                    }
+                    resume = None;
+                }
+                r => break r,
+            }
         };
         if let Err(e) = result {
-            // The CLI is gone (stopped, crashed or timed out): start fresh next time.
+            // The CLI is gone (stopped, crashed or timed out). The next
+            // message starts it again and goes on with its session.
             if let Some(mut d) = self.driver.take() {
                 d.stop();
             }
             *self.killer.lock().expect("kill slot") = None;
-            let e = if self.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+            let e = if self.is_stopped() {
+                log(&AgentEvent::Stopped);
                 AgentError::Stopped
             } else {
+                log(&AgentEvent::Error {
+                    message: e.to_string(),
+                });
                 e
             };
-            log(&AgentEvent::Error {
-                message: e.to_string(),
-            });
             self.checkpoint(&project, message, &mut log)?;
             return Err(e);
         }
-        self.import_generated(&workdir, &before, &mentioned, message, &mut log)?;
+        self.import_generated(&workdir, &files_before, &mentioned, message, &mut log)?;
         self.checkpoint(&project, message, &mut log)?;
         Ok(())
     }
@@ -272,17 +429,8 @@ impl ChatSession {
     ) -> AgentResult<()> {
         self.turns += 1;
         let tl = project.load_timeline(&self.setup.video)?;
-        let short: String = message.chars().take(48).collect();
-        let label = format!(
-            "after {} turn: {short}{}",
-            self.setup.cli.label(),
-            if message.chars().count() > 48 {
-                "..."
-            } else {
-                ""
-            }
-        );
-        let cp = project.checkpoint(&tl, &label)?;
+        let label = format!("after {} turn: {}", self.setup.cli.label(), short(message));
+        let cp = project.checkpoint_now(&tl, &label)?;
         log(&AgentEvent::Checkpoint { id: cp.id, label });
         Ok(())
     }
@@ -301,6 +449,48 @@ impl Drop for ChatSession {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+fn attached(files: &[Attachment]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = files
+        .iter()
+        .map(|f| format!("{} \"{}\" ({})", f.media, f.name, f.kind))
+        .collect();
+    format!(
+        "[The user added to this message, already in the project: {}]\n",
+        list.join(", ")
+    )
+}
+
+fn short(message: &str) -> String {
+    let s: String = message.chars().take(48).collect();
+    if message.chars().count() > 48 {
+        format!("{s}...")
+    } else {
+        s
+    }
+}
+
+/// What happened outside the chat since the agent's last turn, such as the
+/// user restoring the video. It would otherwise trust what it remembers.
+fn notes_since(chat: &[Value]) -> Option<String> {
+    let mut notes: Vec<&str> = chat
+        .iter()
+        .rev()
+        .take_while(|e| e["role"] != "user")
+        .filter(|e| e["role"] == "note")
+        .filter_map(|e| e["text"].as_str())
+        .collect();
+    notes.reverse();
+    (!notes.is_empty()).then(|| {
+        format!(
+            "{} Read the timeline again before you change it.",
+            notes.join(" ")
+        )
+    })
 }
 
 fn absolute(p: &Path) -> PathBuf {

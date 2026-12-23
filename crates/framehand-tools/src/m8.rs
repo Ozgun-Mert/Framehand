@@ -85,21 +85,16 @@ pub fn search_transcript(media: &str, t: &stt::Transcript, query: &str) -> Vec<H
     hits
 }
 
-impl Workspace {
-    /// What is said in a short recording (voice prompts in the chat, M8).
-    /// The first use downloads the speech model.
-    pub fn transcribe_voice(&mut self, path: &Path) -> ToolResult<String> {
-        let t = self.transcribe_file(path, None, None)?;
-        Ok(t.text())
-    }
+/// What is said in a short recording (voice prompts in the chat, M8). It needs
+/// no project, so it also works in a new video's message box (M9).
+pub fn transcribe_voice(path: &Path) -> ToolResult<String> {
+    let sc = Sidecar::locate()?;
+    Ok(m3::transcribe(&sc, path, None, None)?.text())
+}
 
+impl Workspace {
     fn cached_transcript(&self, id: &str) -> Option<stt::Transcript> {
-        let p = self
-            .project
-            .root()
-            .join("cache")
-            .join("analysis")
-            .join(format!("{id}.transcript.json"));
+        let p = self.transcript_path(id);
         serde_json::from_slice(&std::fs::read(p).ok()?).ok()
     }
 
@@ -117,7 +112,18 @@ impl Workspace {
             .clamp(1, 100) as usize;
         let mut hits = Vec::new();
         let mut missing = Vec::new();
-        for rec in self.project.media()? {
+        for mut rec in self.project.all_media()?.0 {
+            if rec.is_unread() && matches!(rec.kind, MediaKind::Video | MediaKind::Audio) {
+                if !transcribe {
+                    missing.push(rec.id.clone());
+                    continue;
+                }
+                // A file that can't be read is no reason to find nothing.
+                match self.media(&rec.id) {
+                    Ok(r) => rec = r,
+                    Err(_) => continue,
+                }
+            }
             if !rec.info.has_audio() {
                 continue;
             }
@@ -156,7 +162,13 @@ impl Workspace {
         if !missing.is_empty() {
             out.push_str(&format!(
                 "\nnot searched yet (no transcript): {}. Pass transcribe: true to transcribe them first.",
-                missing.join(", ")
+                missing
+                    .iter()
+                    .take(20)
+                    .cloned()
+                    .chain((missing.len() > 20).then(|| "...".to_string()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         Ok(Output::text(out))
@@ -284,7 +296,7 @@ impl Workspace {
         clip: &framehand_core::timeline::Clip,
         fps: Rational,
     ) -> ToolResult<Vec<(i64, f64)>> {
-        let rec = self.project.media_record(&clip.media)?;
+        let rec = self.media(&clip.media)?;
         let path = self.project.media_path(&rec);
         let sc = self.sidecar()?;
         let (Some(sw), Some(sh)) = (rec.info.width, rec.info.height) else {
@@ -337,7 +349,7 @@ impl Workspace {
         for track in &mut tracks {
             for item in &mut track.items {
                 let Item::Clip(clip) = item else { continue };
-                let rec = self.project.media_record(&clip.media)?;
+                let rec = self.media(&clip.media)?;
                 let (Some(sw), Some(sh)) = (rec.info.width, rec.info.height) else {
                     continue;
                 };

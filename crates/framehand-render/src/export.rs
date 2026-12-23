@@ -418,6 +418,8 @@ mod tests {
             kind: MediaKind::Audio,
             path: "song.wav".into(),
             linked: true,
+            in_folder: false,
+            stamp: None,
             info: MediaInfo {
                 sample_rate: Some(48_000),
                 ..Default::default()

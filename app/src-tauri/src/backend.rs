@@ -2,8 +2,10 @@
 //! so it can be tested headless. Every timeline change goes through the same
 //! tool layer agents use (RULES 9); changes made here are the user's.
 
+use crate::sidebar::{self, Choice, Remembered, SidebarProject, SidebarVideo, VideoRef};
 use framehand_agents::detect::{self, CliInfo};
-use framehand_agents::session::{ChatSession, ChatSetup, StopHandle};
+use framehand_agents::models::{self, ModelInfo};
+use framehand_agents::session::{Attachment, ChatSession, ChatSetup, StopHandle};
 use framehand_agents::{AgentEvent, ApprovalAsk, Approver, Cli};
 use framehand_core::memory::MemoryStore;
 use framehand_core::project::Project;
@@ -80,7 +82,41 @@ pub struct CheckpointInfo {
     pub created_at: u64,
 }
 
+/// One CLI's part of the model menu.
+#[derive(Debug, Clone, Serialize)]
+pub struct CliModels {
+    pub cli: Cli,
+    pub label: String,
+    pub installed: bool,
+    /// Empty while the CLI hasn't answered yet, or can't.
+    pub models: Vec<ModelInfo>,
+}
+
+/// A folder the user picked, before anything is made in it.
+#[derive(Debug, Clone, Serialize)]
+pub struct FolderPick {
+    pub path: PathBuf,
+    pub name: String,
+    pub is_project: bool,
+}
+
+/// A message to the agent.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Message {
+    pub cli: Cli,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    pub text: String,
+    #[serde(default)]
+    pub deep_check: bool,
+    #[serde(default)]
+    pub files: Vec<Attachment>,
+}
+
 pub struct Backend {
+    config_dir: PathBuf,
     settings_file: PathBuf,
     pub settings: Mutex<Settings>,
     /// The program agents start for Framehand's MCP tools: this app itself.
@@ -90,6 +126,10 @@ pub struct Backend {
     stops: Mutex<HashMap<String, StopHandle>>,
     /// Remote tool calls waiting for the user's OK (M7).
     pub approvals: Arc<Approvals>,
+    /// The sidebar and the last picks (M9), in `sidebar.json`.
+    remembered: Mutex<Remembered>,
+    /// Videos whose agent is working, by key.
+    running: Mutex<HashMap<String, VideoRef>>,
 }
 
 type Notify = Arc<dyn Fn(Value) + Send + Sync>;
@@ -116,10 +156,13 @@ impl Approvals {
             .lock()
             .expect("waiting")
             .insert(id, (chat.to_string(), tx));
+        let project = chat.strip_suffix(&format!("|{video}")).unwrap_or(chat);
         let notify = self.notify.lock().expect("notify").clone();
         match notify {
-            Some(n) => n(json!({"id": id, "video": video, "server": a.server,
-                "tool": a.tool, "input": a.input})),
+            Some(n) => n(
+                json!({"id": id, "project": project, "video": video, "server": a.server,
+                "tool": a.tool, "input": a.input}),
+            ),
             None => {
                 self.waiting.lock().expect("waiting").remove(&id);
                 return false;
@@ -162,8 +205,51 @@ fn default_projects_dir() -> PathBuf {
     }
 }
 
-fn chat_key(project: &Path, video: &str) -> String {
-    format!("{}|{video}", project.display())
+use sidebar::key as chat_key;
+
+/// Width and height for a shape's name.
+fn shape(aspect: &str) -> (u32, u32) {
+    match aspect {
+        "vertical" => (1080, 1920),
+        "square" => (1080, 1080),
+        _ => (1920, 1080),
+    }
+}
+
+fn shape_name(f: &Format) -> &'static str {
+    match f.width.cmp(&f.height) {
+        std::cmp::Ordering::Greater => "landscape",
+        std::cmp::Ordering::Equal => "square",
+        std::cmp::Ordering::Less => "vertical",
+    }
+}
+
+fn folder_name(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.display().to_string())
+}
+
+/// A video's first name: the start of the message that made it.
+pub fn name_from(message: &str) -> String {
+    let line = message
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("New video");
+    let mut out = String::new();
+    for w in line.split_whitespace() {
+        if !out.is_empty() && out.chars().count() + w.chars().count() > 40 {
+            out.push('…');
+            return out;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(w);
+    }
+    // One very long word.
+    out.chars().take(60).collect()
 }
 
 impl Backend {
@@ -179,6 +265,9 @@ impl Backend {
                 higgsfield_mode: String::new(),
             });
         Self {
+            remembered: Mutex::new(Remembered::load(&config_dir.join("sidebar.json"))),
+            running: Mutex::new(HashMap::new()),
+            config_dir: config_dir.to_path_buf(),
             settings_file,
             settings: Mutex::new(settings),
             mcp_command,
@@ -249,36 +338,48 @@ impl Backend {
         detect::detect_all()
     }
 
-    /// Models for the picker. Codex lists its own; Claude Code has none to
-    /// list, so its documented aliases are offered (any name can be typed).
-    pub fn models(&self, cli: Cli) -> Res<Vec<String>> {
-        match cli {
-            Cli::Claude => Ok(detect::CLAUDE_MODEL_ALIASES
-                .iter()
-                .map(|s| s.to_string())
-                .collect()),
-            Cli::Codex => {
-                let bin = detect::find(Cli::Codex).ok_or("Codex is not installed")?;
-                let tmp = std::env::temp_dir().join("framehand-codex-models");
-                let v =
-                    framehand_agents::codex::CodexDriver::list_models(&bin, &tmp).map_err(err)?;
-                let list = v["data"]
-                    .as_array()
-                    .or(v["models"].as_array())
-                    .cloned()
-                    .unwrap_or_default();
-                Ok(list
-                    .iter()
-                    .filter_map(|m| {
-                        m["id"]
-                            .as_str()
-                            .or(m["model"].as_str())
-                            .or(m.as_str())
-                            .map(String::from)
-                    })
-                    .collect())
+    fn models_file(&self, cli: Cli) -> PathBuf {
+        self.config_dir
+            .join(format!("models-{}.json", cli.program()))
+    }
+
+    /// The model menu as it was last time, so it opens at once.
+    /// [`Backend::refresh_models`] asks the CLIs again.
+    pub fn models(&self) -> Vec<CliModels> {
+        [Cli::Claude, Cli::Codex]
+            .into_iter()
+            .map(|cli| CliModels {
+                cli,
+                label: cli.label().into(),
+                installed: detect::find(cli).is_some(),
+                models: std::fs::read(self.models_file(cli))
+                    .ok()
+                    .and_then(|b| serde_json::from_slice(&b).ok())
+                    .unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    /// Ask the installed CLIs for their models and keep the answers. A CLI
+    /// that can't answer keeps its last list.
+    pub fn refresh_models(&self) -> Vec<CliModels> {
+        std::thread::scope(|s| {
+            for cli in [Cli::Claude, Cli::Codex] {
+                let Some(bin) = detect::find(cli) else {
+                    continue;
+                };
+                let file = self.models_file(cli);
+                let dir = self.config_dir.join("models").join(cli.program());
+                s.spawn(move || {
+                    if let Ok(list) = models::list(cli, &bin, &dir) {
+                        if !list.is_empty() {
+                            let _ = framehand_core::project::write_json_atomic(&file, &list);
+                        }
+                    }
+                });
             }
-        }
+        });
+        self.models()
     }
 
     pub fn projects(&self) -> Res<Vec<ProjectEntry>> {
@@ -310,11 +411,7 @@ impl Backend {
     pub fn create_project(&self, name: &str, aspect: &str, fps: u32) -> Res<PathBuf> {
         let dir = self.settings().projects_dir;
         std::fs::create_dir_all(&dir).map_err(err)?;
-        let (w, h) = match aspect {
-            "vertical" => (1080, 1920),
-            "square" => (1080, 1080),
-            _ => (1920, 1080),
-        };
+        let (w, h) = shape(aspect);
         if name.trim().is_empty() {
             return Err("give the project a name".into());
         }
@@ -346,20 +443,29 @@ impl Backend {
     pub fn overview(&self, project: &Path) -> Res<Value> {
         let p = Project::open(project).map_err(err)?;
         let f = p.info().default_format;
-        let memory = MemoryStore::new(project).current().map_err(err)?;
+        let memory = MemoryStore::new(p.root()).current().map_err(err)?;
         Ok(json!({
             "name": p.info().name,
-            "path": project,
+            "path": p.folder(),
             "format": format!("{}x{} {}fps", f.width, f.height, f.fps),
             "videos": p.videos().map_err(err)?,
             "memory": memory.summary(),
             "auto_approve": p.info().settings.get("memory_auto_approve").and_then(Value::as_bool).unwrap_or(false),
-            "media": p.media().map(|m| m.len()).unwrap_or(0),
+            "media": p.all_media().map(|m| m.0.len()).unwrap_or(0),
         }))
     }
 
-    pub fn create_video(&self, project: &Path, name: &str, aspect: Option<&str>) -> Res<String> {
+    pub fn create_video(
+        &self,
+        project: &Path,
+        name: &str,
+        aspect: Option<&str>,
+        fps: Option<u32>,
+    ) -> Res<String> {
         let mut args = json!({"name": name});
+        if let Some(f) = fps {
+            args["fps"] = json!(f);
+        }
         if let Some(a) = aspect.filter(|a| !a.is_empty()) {
             args["format"] = json!(a);
         }
@@ -452,6 +558,7 @@ impl Backend {
         video: &str,
         cli: Cli,
         model: Option<String>,
+        effort: Option<String>,
     ) -> Res<Arc<Mutex<ChatSession>>> {
         let key = chat_key(project, video);
         let settings = self.settings();
@@ -465,23 +572,20 @@ impl Backend {
         let ask = settings.higgsfield_mode == "ask";
         let mut chats = self.chats.lock().expect("chats");
         if let Some(c) = chats.get(&key) {
-            let same = c
-                .lock()
-                .map(|c| {
-                    let s = c.setup();
-                    s.cli == cli
-                        && s.model == model
-                        && s.remote == remote
-                        && s.approver.is_some() == ask
-                })
-                .unwrap_or(false);
-            if same {
+            // Never wait here: other videos need the list of chats.
+            let mut old = c.try_lock().map_err(|_| "this chat is busy".to_string())?;
+            let s = old.setup();
+            if s.cli == cli
+                && s.model == model
+                && s.effort == effort
+                && s.remote == remote
+                && s.approver.is_some() == ask
+            {
                 return Ok(c.clone());
             }
-            // Another CLI or model: end the old session first.
-            if let Ok(mut old) = c.lock() {
-                old.stop();
-            }
+            // Another CLI, model or effort: end the old process first. The
+            // new one goes on with its session.
+            old.stop();
         }
         let bin = detect::find(cli).ok_or_else(|| {
             format!(
@@ -502,6 +606,7 @@ impl Backend {
             cli,
             bin,
             model,
+            effort,
             mcp_command: self.mcp_command.clone(),
             mcp_prefix: vec!["mcp".into()],
             raw_log: Some(
@@ -522,22 +627,379 @@ impl Backend {
         Ok(c)
     }
 
-    /// Send a chat message; blocks until the agent's turn ends.
-    #[allow(clippy::too_many_arguments)]
+    /// Send a chat message; blocks until the agent's turn ends. Several videos
+    /// can work at the same time.
     pub fn send(
         &self,
         project: &Path,
         video: &str,
-        cli: Cli,
-        model: Option<String>,
-        message: &str,
-        deep_check: bool,
+        m: &Message,
         on_event: &mut dyn FnMut(&AgentEvent),
     ) -> Res<()> {
-        let model = model.filter(|m| !m.trim().is_empty());
-        let chat = self.chat(project, video, cli, model)?;
-        let mut chat = chat.lock().map_err(|_| "this chat is busy".to_string())?;
-        chat.send(message, deep_check, on_event).map_err(err)
+        let clean = |s: &Option<String>| s.clone().filter(|m| !m.trim().is_empty());
+        let (model, effort) = (clean(&m.model), clean(&m.effort));
+        let choice = Choice {
+            cli: m.cli,
+            model: model.clone(),
+            effort: effort.clone(),
+        };
+        let key = chat_key(project, video);
+        let me = VideoRef {
+            project: project.into(),
+            video: video.into(),
+        };
+        let chat = self.chat(project, video, m.cli, model, effort)?;
+        let mut chat = chat
+            .try_lock()
+            .map_err(|_| "this chat is busy".to_string())?;
+        self.remember(|r| {
+            r.choices.insert(key.clone(), choice.clone());
+            r.last = Some(choice);
+            sidebar::set(&mut r.unseen, me.clone(), false);
+        });
+        self.running
+            .lock()
+            .expect("running")
+            .insert(key.clone(), me.clone());
+        let result = chat
+            .send_with(&m.text, m.deep_check, &m.files, on_event)
+            .map_err(err);
+        self.running.lock().expect("running").remove(&key);
+        self.remember(|r| sidebar::set(&mut r.unseen, me, true));
+        result
+    }
+
+    /// Videos whose agent is working now.
+    pub fn running(&self) -> Vec<VideoRef> {
+        self.running
+            .lock()
+            .expect("running")
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    /// The model picked for a video, or the last one used anywhere.
+    pub fn choice(&self, project: &Path, video: &str) -> Option<Choice> {
+        let r = self.remembered.lock().expect("remembered");
+        r.choices
+            .get(&chat_key(project, video))
+            .cloned()
+            .or_else(|| r.last.clone())
+    }
+
+    /// Keep a pick in the model menu for a video, or for new videos.
+    pub fn set_choice(&self, project: Option<&Path>, video: Option<&str>, choice: Choice) {
+        self.remember(|r| {
+            if let (Some(p), Some(v)) = (project, video) {
+                r.choices.insert(chat_key(p, v), choice.clone());
+            }
+            r.last = Some(choice);
+        });
+    }
+
+    // ---- the sidebar (plan M9 3.2) ----
+
+    fn remember(&self, f: impl FnOnce(&mut Remembered)) {
+        let mut r = self.remembered.lock().expect("remembered");
+        f(&mut r);
+        let _ =
+            framehand_core::project::write_json_atomic(&self.config_dir.join("sidebar.json"), &*r);
+    }
+
+    /// Projects and their videos: folders the user added, then the ones in
+    /// the projects folder. Pinned projects first.
+    pub fn sidebar(&self) -> Res<Vec<SidebarProject>> {
+        let r = self.remembered.lock().expect("remembered").clone();
+        let mut paths: Vec<PathBuf> = r.folders.clone();
+        for p in self.projects()? {
+            if !paths.contains(&p.path) && !r.hidden.contains(&p.path) {
+                paths.push(p.path);
+            }
+        }
+        paths.sort_by_key(|p| !r.pinned_projects.contains(p));
+        Ok(paths
+            .into_iter()
+            .map(|path| {
+                let mut out = SidebarProject {
+                    name: folder_name(&path),
+                    pinned: r.pinned_projects.contains(&path),
+                    open: !r.closed.contains(&path),
+                    missing: true,
+                    aspect: "landscape".into(),
+                    fps: 30,
+                    videos: vec![],
+                    path,
+                };
+                let Ok(p) = Project::open(&out.path) else {
+                    return out;
+                };
+                out.missing = false;
+                out.name = p.info().name.clone();
+                let mark = |list: &[VideoRef], id: &str| {
+                    list.iter().any(|v| v.project == out.path && v.video == id)
+                };
+                out.videos = p
+                    .videos()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|v| SidebarVideo {
+                        touched: p.video_touched(&v.id),
+                        pinned: mark(&r.pinned_videos, &v.id),
+                        unseen: mark(&r.unseen, &v.id),
+                        id: v.id,
+                        name: v.name,
+                    })
+                    .collect();
+                out.videos
+                    .sort_by(|a, b| b.touched.cmp(&a.touched).then(a.id.cmp(&b.id)));
+                let last = p.info().settings.get("last_format").cloned();
+                let format = last
+                    .and_then(|v| serde_json::from_value::<Format>(v).ok())
+                    .unwrap_or(p.info().default_format);
+                out.aspect = shape_name(&format).into();
+                out.fps = format.fps.as_f64().round() as u32;
+                out
+            })
+            .collect())
+    }
+
+    /// Look at a folder the user picked. Nothing is made in it yet.
+    pub fn pick_folder(&self, folder: &Path) -> Res<FolderPick> {
+        let is_project = Project::is_project(folder);
+        if !is_project {
+            framehand_core::folder::check_folder(folder).map_err(err)?;
+        }
+        Ok(FolderPick {
+            path: folder.into(),
+            name: if is_project {
+                Project::open(folder).map_err(err)?.info().name.clone()
+            } else {
+                folder_name(folder)
+            },
+            is_project,
+        })
+    }
+
+    /// Put a folder in the sidebar, making it a project if it isn't one yet.
+    pub fn add_folder(&self, folder: &Path, aspect: &str, fps: u32) -> Res<PathBuf> {
+        if !Project::is_project(folder) {
+            let (w, h) = shape(aspect);
+            let format = Format::new(w, h, Rational::fps(fps.clamp(1, 240)));
+            Project::create_in_folder(folder, &folder_name(folder), format).map_err(err)?;
+        }
+        let in_projects_dir = folder.parent() == Some(self.settings().projects_dir.as_path());
+        self.remember(|r| {
+            r.hidden.retain(|p| p != folder);
+            if !in_projects_dir && !r.folders.iter().any(|p| p == folder) {
+                r.folders.insert(0, folder.into());
+            }
+        });
+        Ok(folder.into())
+    }
+
+    /// The first message of a new video makes it (and the project, if the
+    /// folder isn't one yet).
+    pub fn new_video(&self, folder: &Path, message: &str, aspect: &str, fps: u32) -> Res<VideoRef> {
+        let project = self.add_folder(folder, aspect, fps)?;
+        let video = self.create_video(&project, &name_from(message), Some(aspect), Some(fps))?;
+        let (w, h) = shape(aspect);
+        let format = Format::new(w, h, Rational::fps(fps.clamp(1, 240)));
+        let mut p = Project::open(&project).map_err(err)?;
+        p.set_setting("last_format", json!(format)).map_err(err)?;
+        self.workspaces.lock().expect("workspaces").remove(&project);
+        Ok(VideoRef { project, video })
+    }
+
+    pub fn rename_video(&self, project: &Path, video: &str, name: &str) -> Res<()> {
+        self.tool(
+            project,
+            "video_rename",
+            json!({"video": video, "name": name}),
+        )
+        .map(|_| ())
+    }
+
+    /// Move a video to the Recycle Bin. A working agent is stopped first.
+    pub fn delete_video(&self, project: &Path, video: &str) -> Res<()> {
+        let key = chat_key(project, video);
+        self.stop(project, video);
+        let chat = self.chats.lock().expect("chats").remove(&key);
+        if let Some(c) = chat {
+            // Waits for the stopped turn to end, so nothing writes any more.
+            if let Ok(mut c) = c.lock() {
+                c.stop();
+            }
+        }
+        self.stops.lock().expect("stops").remove(&key);
+        self.workspaces.lock().expect("workspaces").remove(project);
+        let dir = Project::open(project)
+            .map_err(err)?
+            .video_folder(video)
+            .map_err(err)?;
+        // Windows can hold the folder for a moment after the agent ended.
+        let mut last = None;
+        for _ in 0..10 {
+            match trash::delete(&dir) {
+                Ok(()) => {
+                    last = None;
+                    break;
+                }
+                Err(e) => last = Some(e),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        if let Some(e) = last {
+            return Err(format!("couldn't move the video to the Recycle Bin: {e}"));
+        }
+        self.remember(|r| r.forget_video(project, video));
+        Ok(())
+    }
+
+    pub fn rename_project(&self, project: &Path, name: &str) -> Res<()> {
+        if name.trim().is_empty() {
+            return Err("give the project a name".into());
+        }
+        let mut p = Project::open(project).map_err(err)?;
+        p.set_name(name.trim()).map_err(err)?;
+        self.workspaces.lock().expect("workspaces").remove(project);
+        Ok(())
+    }
+
+    /// Take a project out of the sidebar. No file is touched.
+    pub fn remove_project(&self, project: &Path) {
+        self.remember(|r| {
+            r.folders.retain(|p| p != project);
+            r.pinned_projects.retain(|p| p != project);
+            r.pinned_videos.retain(|v| v.project != project);
+            r.unseen.retain(|v| v.project != project);
+            sidebar::set(&mut r.hidden, project.to_path_buf(), true);
+        });
+    }
+
+    pub fn pin_project(&self, project: &Path, on: bool) {
+        self.remember(|r| sidebar::set(&mut r.pinned_projects, project.to_path_buf(), on));
+    }
+
+    pub fn pin_video(&self, v: VideoRef, on: bool) {
+        self.remember(|r| sidebar::set(&mut r.pinned_videos, v, on));
+    }
+
+    pub fn open_project(&self, project: &Path, open: bool) {
+        self.remember(|r| sidebar::set(&mut r.closed, project.to_path_buf(), !open));
+    }
+
+    /// The user looked at a video whose agent finished.
+    pub fn seen(&self, v: VideoRef) {
+        if self
+            .remembered
+            .lock()
+            .expect("remembered")
+            .unseen
+            .contains(&v)
+        {
+            self.remember(|r| sidebar::set(&mut r.unseen, v, false));
+        }
+    }
+
+    /// The folder to show for a video or, without one, for a project.
+    pub fn folder_of(&self, project: &Path, video: Option<&str>) -> Res<PathBuf> {
+        let p = Project::open(project).map_err(err)?;
+        match video {
+            Some(v) => p.video_folder(v).map_err(err),
+            None => Ok(p.folder().to_path_buf()),
+        }
+    }
+
+    // ---- files added to a message ----
+
+    /// Bring files into the project. One that's in its folder already is used
+    /// where it is; others are copied in.
+    pub fn attach(&self, project: &Path, files: &[PathBuf]) -> Res<Vec<Attachment>> {
+        let mut out = vec![];
+        for f in files {
+            let t = self
+                .tool(project, "media_import", json!({"path": f}))
+                .map_err(|e| format!("{}: {e}", folder_name(f)))?;
+            // A pasted file waited in the app's own folder for this.
+            if f.starts_with(self.config_dir.join("pasted")) {
+                if let Some(d) = f.parent() {
+                    let _ = std::fs::remove_dir_all(d);
+                }
+            }
+            let id = t
+                .text
+                .split_whitespace()
+                .find(|w| w.starts_with("med_"))
+                .ok_or_else(|| format!("unexpected answer: {}", t.text))?;
+            let rec = Project::open(project)
+                .map_err(err)?
+                .media_record(id)
+                .map_err(err)?;
+            out.push(Attachment {
+                media: rec.id,
+                name: rec.name,
+                kind: format!("{:?}", rec.kind).to_lowercase(),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Save a pasted file, which has no path, so it can be attached. It waits
+    /// in the app's own folder until then.
+    pub fn keep_pasted(&self, name: &str, data_b64: &str) -> Res<PathBuf> {
+        use base64::Engine;
+        let name = Path::new(name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| framehand_core::media::kind_from_extension(Path::new(n)).is_some())
+            .ok_or("only video, sound and picture files can be added")?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data_b64)
+            .map_err(err)?;
+        let dir = self.config_dir.join("pasted").join(format!(
+            "{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let file = dir.join(name);
+        std::fs::write(&file, bytes).map_err(err)?;
+        Ok(file)
+    }
+
+    // ---- sound that needs a license (RULES 16) ----
+
+    pub fn license_asks(&self, project: &Path) -> Res<Vec<framehand_tools::LicenseAsk>> {
+        self.with_ws(project, |w| Ok(w.license_asks()))
+    }
+
+    pub fn license_answer(&self, project: &Path, media: &str, license: Option<&str>) -> Res<()> {
+        self.with_ws(project, |w| w.license_answer(media, license).map_err(err))
+    }
+
+    /// Put the video back to how it was before one of the user's messages.
+    /// The chat stays, with a quiet line that the agent hears about too.
+    pub fn restore_before(
+        &self,
+        project: &Path,
+        video: &str,
+        checkpoint: &str,
+        message: &str,
+    ) -> Res<()> {
+        self.history(project, video, "restore", Some(checkpoint))?;
+        let short = name_from(message);
+        Project::open(project)
+            .map_err(err)?
+            .append_chat(
+                video,
+                &json!({"at": framehand_core::project::now_secs(), "role": "note",
+                    "text": format!("The user restored the video to before their message \"{short}\"."),
+                    "restored": short}),
+            )
+            .map_err(err)
     }
 
     /// Undo, redo or restore a checkpoint, as the user.
@@ -594,41 +1056,46 @@ impl Backend {
         Ok(self.tool(project, "edit", args)?.text)
     }
 
+    /// The library and the files found in the project's folder. `more` says
+    /// the folder has more than Framehand lists.
     pub fn media(&self, project: &Path) -> Res<Value> {
         let p = Project::open(project).map_err(err)?;
-        serde_json::to_value(p.media().map_err(err)?).map_err(err)
+        let (files, more) = p.all_media().map_err(err)?;
+        Ok(json!({"files": files, "more": more}))
+    }
+
+    /// One media file with its details, read now if nobody did before.
+    pub fn media_details(&self, project: &Path, media: &str) -> Res<Value> {
+        let rec = self.with_ws(project, |w| w.media(media).map_err(err))?;
+        serde_json::to_value(rec).map_err(err)
     }
 
     /// A picture of a media file at `secs`, `width` pixels wide, as a data URL
     /// (media bin thumbnails and the source monitor).
     pub fn media_frame(&self, project: &Path, media: &str, secs: f64, width: u32) -> Res<String> {
         use base64::Engine;
+        let rec = self.with_ws(project, |w| w.media(media).map_err(err))?;
         let p = Project::open(project).map_err(err)?;
-        let rec = p.media_record(media).map_err(err)?;
         let path = p.media_path(&rec);
-        let (Some(w), Some(h)) = (rec.info.width, rec.info.height) else {
+        if rec.info.width.is_none() {
             return Err("this media has no picture".into());
-        };
-        let width = width.clamp(16, 1920);
-        let height = ((width as u64 * h as u64 / w.max(1) as u64) as u32).max(2);
+        }
         let sc = framehand_media::Sidecar::locate().map_err(err)?;
-        let img = if rec.kind == framehand_core::media::MediaKind::Video {
-            let rate = rec.info.fps.unwrap_or(Rational::fps(30));
-            let index = rate.secs_to_frames(secs.max(0.0));
-            framehand_media::decode_frame(&sc, &path, index, rate, (width, height)).map_err(err)?
-        } else {
-            framehand_media::decode_image(&sc, &path, (width, height)).map_err(err)?
-        };
+        // The last frame starts a little before the end.
+        let last = (rec.info.duration_secs.unwrap_or(0.0) - 0.1).max(0.0);
+        let jpg =
+            framehand_media::picture(&sc, &path, secs.clamp(0.0, last), width.clamp(16, 1920))
+                .map_err(err)?;
         Ok(format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(framehand_tools::png_bytes(&img))
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(jpg)
         ))
     }
 
     /// Audio peaks of a media file for drawing waveforms.
     pub fn media_peaks(&self, project: &Path, media: &str, buckets: usize) -> Res<Vec<f32>> {
+        let rec = self.with_ws(project, |w| w.media(media).map_err(err))?;
         let p = Project::open(project).map_err(err)?;
-        let rec = p.media_record(media).map_err(err)?;
         if !rec.info.has_audio() {
             return Ok(vec![]);
         }
@@ -653,10 +1120,9 @@ impl Backend {
         Ok(out)
     }
 
-    /// The video's sound as WAV bytes for playback.
     /// Turn a spoken chat message (base64 audio from the microphone, webm,
     /// ogg or wav) into text with whisper (M8 voice prompts).
-    pub fn voice_to_text(&self, project: &Path, audio_b64: &str, ext: &str) -> Res<String> {
+    pub fn voice_to_text(&self, audio_b64: &str, ext: &str) -> Res<String> {
         use base64::Engine;
         if !["webm", "ogg", "wav", "m4a", "mp4"].contains(&ext) {
             return Err(format!("unsupported recording type {ext}"));
@@ -667,11 +1133,7 @@ impl Backend {
         if bytes.len() > 50 << 20 {
             return Err("the recording is too long".into());
         }
-        let dir = Project::open(project)
-            .map_err(err)?
-            .root()
-            .join("cache")
-            .join("voice");
+        let dir = self.config_dir.join("voice");
         std::fs::create_dir_all(&dir).map_err(err)?;
         let file = dir.join(format!(
             "prompt-{}-{}.{ext}",
@@ -679,16 +1141,16 @@ impl Backend {
             framehand_core::project::now_secs()
         ));
         std::fs::write(&file, bytes).map_err(err)?;
-        let text = self.with_ws(project, |w| w.transcribe_voice(&file).map_err(err));
+        let text = framehand_tools::transcribe_voice(&file).map_err(err);
         let _ = std::fs::remove_file(&file);
-        let text = text?;
-        let text = text.trim().to_string();
+        let text = text?.trim().to_string();
         if text.is_empty() {
             return Err("I didn't hear any words.".into());
         }
         Ok(text)
     }
 
+    /// The video's sound as WAV bytes for playback.
     pub fn preview_mix(&self, project: &Path, video: &str) -> Res<Vec<u8>> {
         let path = self.with_ws(project, |w| w.preview_mix(video).map_err(err))?;
         std::fs::read(path).map_err(err)

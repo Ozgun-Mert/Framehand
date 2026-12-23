@@ -44,6 +44,8 @@ fn record(sc: &Sidecar, id: &str, path: &Path) -> (MediaRecord, PathBuf) {
             kind: p.kind,
             path: path.display().to_string(),
             linked: true,
+            in_folder: false,
+            stamp: None,
             info: p.info,
             license: Some("test".into()),
             tags: vec![],

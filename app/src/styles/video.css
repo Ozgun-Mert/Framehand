@@ -1,0 +1,20 @@
+.video-page { flex: 1; min-height: 0; display: flex; position: relative; }
+.video-chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar .title { font-weight: 500; color: var(--text); flex: 0 1 auto; }
+.preview-pane { flex: none; min-width: 0; max-width: 60%; }
+.narrow .preview-pane { position: absolute; z-index: 21; top: 0; right: 0; bottom: 0; width: min(440px, 92%); max-width: none; background: var(--bg); border-left: 1px solid var(--line-strong); box-shadow: var(--shadow); }
+.preview { height: 100%; display: flex; flex-direction: column; }
+.preview-body { padding: 14px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.waiting { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; padding: 9px 12px; border-radius: var(--r); background: var(--accent-soft); font-size: 13px; }
+.waiting svg { color: var(--accent); flex: none; }
+
+.monitor { flex: 1; display: flex; flex-direction: column; padding: 8px; gap: 6px; min-width: 0; }
+.monitor-box { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--stage); border-radius: 4px; overflow: hidden; }
+.monitor-box canvas { max-height: 100%; max-width: 100%; }
+.transport { justify-content: center; }
+.transport .play { color: var(--accent); }
+.monitor.simple { flex: none; padding: 0; gap: 8px; }
+.simple .monitor-box { flex: none; width: 100%; max-height: 60vh; border-radius: var(--r); }
+.simple .transport { flex-wrap: nowrap; gap: 6px; }
+.simple .transport input { flex: 1; min-width: 40px; }
+.time { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }

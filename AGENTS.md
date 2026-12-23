@@ -13,7 +13,7 @@ a React + TypeScript web UI.
 Read these first:
 
 - `plan/PLAN.md`: the full plan, decisions, milestones (M0 to M9) and legal notes.
-- `plan/M9-UI.md`: the UI redesign, the milestone in progress.
+- `plan/M9-UI.md`: the UI redesign (M9) and the decisions behind it.
 - `RULES.md`: hard rules. Follow them over anything else here.
 
 ## Layout
@@ -55,8 +55,7 @@ packaging/              scripts that fetch the bundled sidecars (FFmpeg, Kokoro,
                         them against checksums.sha256 and stage the installer
 ```
 
-M0 to M8 in the plan are built; M9 (the UI redesign) is next. New work starts
-with a plan change.
+M0 to M9 in the plan are built. New work starts with a plan change.
 
 Key ideas in the code:
 
@@ -75,6 +74,19 @@ Key ideas in the code:
   preview and export alike. Golden-frame tests in
   `crates/framehand-render/tests/golden.rs` guard it; run them with
   `UPDATE_GOLDEN=1` after an intended visual change and review the PNGs.
+- A project is any folder: `Project::folder()` is the user's folder and
+  `Project::root()` is Framehand's own `.framehand` inside it (older projects
+  have both in one place). `framehand-core/src/folder.rs` lists the media found
+  there; ids come from the path and nothing is written until a file is used.
+  Agents can't read outside the folder (`Workspace::fenced`).
+- A video's conversation is kept in `session.json`: the next message resumes
+  the CLI's own session, or starts a new one with a summary when that's gone
+  or the CLI changed. Model names and effort levels come from the CLIs
+  (`framehand-agents/src/models.rs`); never write one into the code.
+- Every agent tool needs words for the chat in `app/src/chat/steps.json`; a
+  test in `framehand-tools` fails when one is missing.
+- `app/src/dev/pretend.ts` stands in for the Rust side in a browser. CI opens
+  every screen with it (`npm run screens`) and keeps the pictures.
 - Agents started by Framehand only get Framehand's MCP tools: Claude Code's
   built-in tools are blocked (`--disallowedTools`) and Codex asks before any
   command, which the driver declines. Keep it that way.
@@ -99,7 +111,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p framehand-agents --features test-clis
 
 # the app (needs Node; on Linux the webkit2gtk 4.1 dev packages)
-cd app && npm ci && npm run build && cd src-tauri && cargo test
+cd app && npm ci && npm run build && npm test && cd src-tauri && cargo test
+cd app && npm run screens   # pictures of every screen; needs Chrome
 cd app && npx tauri dev
 ```
 

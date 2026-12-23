@@ -69,11 +69,19 @@ pub struct MediaRecord {
     pub id: String,
     pub name: String,
     pub kind: MediaKind,
-    /// Path inside the project (`media/...`) when copied, or absolute when linked.
+    /// Path inside the project (`media/...`) when copied, absolute when
+    /// linked, or inside the user's folder (with `/`) when `in_folder`.
     pub path: String,
     /// True when the file was linked in place rather than copied.
     #[serde(default)]
     pub linked: bool,
+    /// One of the user's own files, used where it is in the project folder (M9).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_folder: bool,
+    /// Size and time of an `in_folder` file when its details were read, to
+    /// notice when the user replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<(u64, u64)>,
     #[serde(default)]
     pub info: MediaInfo,
     /// License of the asset (plan P14), e.g. "own", "CC0", "royalty-free: <pack>".
@@ -90,6 +98,13 @@ pub struct MediaRecord {
     pub proxy: Option<String>,
     /// Seconds since the Unix epoch.
     pub imported_at: u64,
+}
+
+impl MediaRecord {
+    /// Found in the user's folder, but its details weren't read yet.
+    pub fn is_unread(&self) -> bool {
+        self.in_folder && self.imported_at == 0
+    }
 }
 
 /// Guess the kind from a file extension.

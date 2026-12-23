@@ -1,7 +1,22 @@
-import { useEffect, useState } from "react";
+// Settings in the middle of the window, its sections at the left (plan M9 3.8).
+import { AudioLines, Bot, Clapperboard, Folder, Sparkles, X } from "lucide-react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, CliInfo, errText, Settings } from "./api";
+import { refreshSidebar } from "./store";
 
-export default function SettingsView() {
+type Section = "agents" | "projects" | "export" | "speech" | "generation";
+const SECTIONS: { id: Section; label: string; icon: ReactNode }[] = [
+  { id: "agents", label: "Agents", icon: <Bot size={16} /> },
+  { id: "projects", label: "Projects folder", icon: <Folder size={16} /> },
+  { id: "export", label: "Export and playback", icon: <Clapperboard size={16} /> },
+  { id: "speech", label: "Speech and voices", icon: <AudioLines size={16} /> },
+  { id: "generation", label: "Generation", icon: <Sparkles size={16} /> },
+];
+
+export default function SettingsView({ close }: { close: () => void }) {
+  const [section, setSection] = useState<Section>("agents");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
   const [s, setS] = useState<Settings | null>(null);
   const [dir, setDir] = useState("");
   const [clis, setClis] = useState<CliInfo[] | null>(null);
@@ -16,14 +31,23 @@ export default function SettingsView() {
   const NAMES: Record<string, string> = { nvenc: "NVIDIA NVENC", amf: "AMD AMF", qsv: "Intel Quick Sync" };
 
   const save = async () => {
-    try { setS(await api.setProjectsDir(dir)); setMsg("Saved."); } catch (e) { setMsg(errText(e)); }
+    try { setS(await api.setProjectsDir(dir)); setMsg("Saved."); refreshSidebar(); } catch (e) { setMsg(errText(e)); }
   };
 
   return (
-    <div className="page">
-      <h1>Settings</h1>
-      <h2>Agents</h2>
-      <section className="card">
+    <div className="shade" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}
+      onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+      <div className="settings" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1} ref={box}>
+        <nav>
+          <h2>Settings</h2>
+          {SECTIONS.map((x) => <button key={x.id} className={"side-button" + (section === x.id ? " on" : "")} aria-current={section === x.id || undefined} onClick={() => setSection(x.id)}>{x.icon} {x.label}</button>)}
+        </nav>
+        <div className="settings-body">
+          <button className="icon close" title="Close (Esc)" aria-label="Close" onClick={close}><X size={17} /></button>
+          <h1>{SECTIONS.find((x) => x.id === section)!.label}</h1>
+          {section === "agents" && (
+            <>
+      <div className="block">
         <p className="muted">Framehand drives the official Claude Code and Codex programs you signed in to. It never sees your login.</p>
         {clis === null ? <p className="muted">Looking…</p> : (
           <ul className="clis">
@@ -36,15 +60,22 @@ export default function SettingsView() {
             ))}
           </ul>
         )}
-      </section>
-      <h2>Projects folder</h2>
-      <section className="card row">
+      </div>
+            </>
+          )}
+          {section === "projects" && (
+            <>
+      <p className="muted">Projects in this folder show in the sidebar by themselves. Any other folder can be a project too: add it with the button next to “Projects”.</p>
+      <div className="row">
         <input value={dir} onChange={(e) => setDir(e.target.value)} />
         <button className="primary" disabled={!s || dir === s.projects_dir} onClick={save}>Save</button>
-      </section>
+      </div>
       {msg && <p className="muted">{msg}</p>}
-      <h2>Exports and playback</h2>
-      <section className="card">
+            </>
+          )}
+          {section === "export" && (
+            <>
+      <div className="block">
         <label className="field">
           <span>Encoder</span>
           <select value={s?.hardware ?? "auto"} onChange={async (e) => setS(await api.setHardware(e.target.value))}>
@@ -63,17 +94,23 @@ export default function SettingsView() {
           <input type="checkbox" checked={s?.playback_proxies ?? true} onChange={async (e) => setS(await api.setPlaybackProxies(e.target.checked))} />
           Play videos from their proxies in the editor (exports always use the originals)
         </label>
-      </section>
-      <h2>Speech and voices</h2>
-      <section className="card">
+      </div>
+            </>
+          )}
+          {section === "speech" && (
+            <>
+      <div className="block">
         <p className="muted">Captions use whisper. Its model downloads the first time you caption a video.
           Voices use Kokoro, which comes with Framehand.</p>
-      </section>
-      <h2>Generation (Higgsfield)</h2>
-      <section className="card">
+      </div>
+            </>
+          )}
+          {section === "generation" && (
+            <>
+      <div className="block">
         <p className="muted">Agents can make clips and pictures with Higgsfield, using your own Higgsfield
           subscription. Framehand never sees your Higgsfield login: you sign in once inside Claude Code or Codex.
-          See docs/TRY-IT.md, section 8.</p>
+          docs/TRY-IT.md, section 8, shows how.</p>
         <label className="field">
           <span>Mode</span>
           <select value={s?.higgsfield_mode || ""} onChange={async (e) => setS(await api.setHiggsfieldMode(e.target.value))}>
@@ -88,7 +125,11 @@ export default function SettingsView() {
             : s?.higgsfield_mode === "ask" ? "Each generation shows its prompt in the chat with Allow and Deny."
             : "Until you pick a mode, agents make every video with Framehand's own tools, without Higgsfield."}
         </p>
-      </section>
+      </div>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

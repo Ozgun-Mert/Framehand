@@ -73,7 +73,16 @@ impl CodexDriver {
         if let Some(m) = d.cfg.model.as_deref().filter(|m| !m.is_empty()) {
             params["model"] = json!(m);
         }
-        let started = d.request("thread/start", params, &mut |_| {})?;
+        let started = match d.cfg.resume.clone().filter(|r| !r.is_empty()) {
+            Some(id) => {
+                params["threadId"] = json!(id);
+                match d.request("thread/resume", params, &mut |_| {}) {
+                    Err(AgentError::Protocol(_)) => return Err(AgentError::SessionGone),
+                    r => r?,
+                }
+            }
+            None => d.request("thread/start", params, &mut |_| {})?,
+        };
         d.thread_id = started["thread"]["id"].as_str().map(String::from);
         if d.thread_id.is_none() {
             return Err(AgentError::Protocol(format!(
@@ -123,6 +132,8 @@ impl CodexDriver {
             mcp_command: "framehand".into(),
             mcp_args: vec![],
             model: None,
+            effort: None,
+            resume: None,
             system_prompt: String::new(),
             raw_log: None,
             remote: vec![],
@@ -184,6 +195,28 @@ impl CodexDriver {
         }
     }
 
+    /// An MCP server's question to the user. Codex uses these to ask whether a
+    /// tool may run: Framehand's own may, a remote server's asks the user.
+    /// Real questions from a server (forms, links) are declined.
+    fn elicitation(&self, params: &Value) -> (String, bool) {
+        let server = params["serverName"].as_str().unwrap_or_default();
+        let meta = &params["_meta"];
+        let tool = ["tool_name", "tool", "tool_title"]
+            .iter()
+            .find_map(|k| meta[*k].as_str())
+            .unwrap_or("tool");
+        let what = format!("{server}.{tool}");
+        if meta["codex_approval_kind"] != "mcp_tool_call" {
+            return (what, false);
+        }
+        let ok = server == MCP_SERVER_NAME
+            || self
+                .cfg
+                .approve(&what, &meta["tool_params"])
+                .unwrap_or(false);
+        (what, ok)
+    }
+
     /// Server requests (approvals) and notifications. True at turn end.
     fn handle_incoming(&mut self, v: &Value, out: &mut Vec<AgentEvent>) -> AgentResult<bool> {
         let Some(method) = v["method"].as_str() else {
@@ -191,6 +224,18 @@ impl CodexDriver {
         };
         let params = &v["params"];
         if let Some(id) = v.get("id").cloned() {
+            // Codex 0.18x asks about MCP tools this way (its app-server schema).
+            if method == "mcpServer/elicitation/request" {
+                let (what, approved) = self.elicitation(params);
+                out.push(AgentEvent::ApprovalRequested { what, approved });
+                let result = if approved {
+                    json!({"action": "accept", "content": {}})
+                } else {
+                    json!({"action": "decline", "content": null})
+                };
+                self.write(&json!({"id": id, "result": result}))?;
+                return Ok(false);
+            }
             // A request from Codex: an approval. Only Framehand's tools pass.
             let what = match (params["server"].as_str(), params["tool"].as_str()) {
                 (Some(srv), Some(tool)) => format!("{method} {srv}.{tool}"),
@@ -340,11 +385,12 @@ impl Driver for CodexDriver {
                 tools: vec![],
             });
         }
-        self.request(
-            "turn/start",
-            json!({"threadId": thread_id, "input": [{"type": "text", "text": prompt}]}),
-            on_event,
-        )?;
+        let mut params =
+            json!({"threadId": thread_id, "input": [{"type": "text", "text": prompt}]});
+        if let Some(e) = self.cfg.effort.as_deref().filter(|e| !e.is_empty()) {
+            params["effort"] = json!(e);
+        }
+        self.request("turn/start", params, on_event)?;
         loop {
             let v = self.next_line()?;
             let mut evs = Vec::new();
@@ -388,6 +434,8 @@ mod tests {
             mcp_command: r"C:\Program Files\Framehand\framehand.exe".into(),
             mcp_args: vec!["mcp".into(), "--project".into(), r"C:\p".into()],
             model: None,
+            effort: None,
+            resume: None,
             system_prompt: String::new(),
             raw_log: None,
             remote: vec![],

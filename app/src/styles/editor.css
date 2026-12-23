@@ -1,0 +1,74 @@
+/* The manual editor (M5): its layout as it was, in M9's colours. */
+.editor { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(220px, 1fr) auto minmax(160px, 38%);  }
+.ed-bar { min-height: var(--topbar); padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--side); }
+.ed-main { display: grid; grid-template-columns: 300px 1fr 320px; min-height: 0; }
+.ed-bar select { width: 132px; }
+.ed-left, .ed-right { min-height: 0; overflow: auto; border-right: 1px solid var(--line); }
+.ed-right { border-right: none; border-left: 1px solid var(--line); }
+.editor.with-chat .ed-main { grid-template-columns: 300px 1fr 380px; }
+.ed-center { min-height: 0; display: flex; }
+.tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 1; }
+.tabs button { flex: 1; padding: 4px 6px; }
+.tab-body { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.ed-status { display: flex; gap: 8px; align-items: center; padding: 4px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--side); }
+.ed-status input[type=range] { width: 120px; }
+.ed-timeline { min-height: 0; overflow: auto; }
+.tl { display: flex; align-items: flex-start; }
+.tl-heads { width: 168px; flex: none; border-right: 1px solid var(--line); background: var(--side); }
+.tl-ruler-head { height: 24px; display: flex; align-items: center; padding: 0 8px; color: var(--accent); border-bottom: 1px solid var(--line); }
+.tl-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 12px; }
+.tl-head.on { background: var(--on); }
+.tl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-btns { display: flex; gap: 2px; }
+.tl-btns button { padding: 1px 6px; font-size: 11px; }
+.tl-btns button.off { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.bin-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.bin-list li { display: flex; gap: 8px; align-items: center; padding: 4px; border-radius: 4px; cursor: pointer; }
+.bin-list li.on, .bin-list li:hover { background: var(--on); }
+.bin-list .name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.thumb { width: 64px; height: 36px; object-fit: cover; background: var(--stage); border-radius: 3px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.source { border-top: 1px solid var(--line); padding-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.source-view { background: var(--stage); min-height: 120px; display: flex; align-items: center; justify-content: center; border-radius: 4px; }
+.source-view img { max-width: 100%; max-height: 200px; }
+.inspector { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.field { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.field > span:first-child { width: 78px; color: var(--muted); flex: none; }
+.field.col { flex-direction: column; align-items: stretch; }
+.field textarea { min-height: 60px; resize: vertical; }
+.field input.num { width: 64px; }
+.field input[type=range] { flex: 1; min-width: 60px; }
+.field button.key { padding: 0 5px; font-size: 10px; color: var(--muted); }
+.field button.key.on { color: #ffd29c; border-color: #ffd29c; }
+.color { display: flex; flex-direction: column; gap: 8px; }
+.scopes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.scope { width: 100%; background: var(--stage); border-radius: 3px; image-rendering: pixelated; }
+.scopes canvas.scope { grid-column: 1 / 3; height: 70px; }
+.scope.square { aspect-ratio: 1; }
+.effect { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.mixer { display: flex; flex-direction: column; gap: 8px; }
+.strip { display: grid; grid-template-columns: 60px 1fr 60px auto auto; gap: 6px; align-items: center; font-size: 12px; }
+.strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.on-bad { background: var(--bad-fill); border-color: transparent; color: #fff; }
+.presets, .jobs { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.jobs li { border-top: 1px solid var(--line); padding-top: 4px; }
+progress { flex: 1; }
+.tabs button { background: none; border-color: transparent; color: var(--muted); }
+.tabs button:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
+.tabs button.on { background: var(--on); border-color: transparent; color: var(--text); }
+.ed-bar button.on { border-color: var(--accent); color: var(--accent); }
+.ed-right { display: flex; flex-direction: column; }
+.ed-right .chat { font-size: 13.5px; }
+.ed-right .column { padding-left: 12px; padding-right: 12px; }
+.ed-timeline.target { box-shadow: inset 0 0 0 2px var(--accent); }
+.drag-ghost { position: fixed; z-index: 70; pointer-events: none; padding: 4px 10px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 12.5px; }
+.bin-list li { touch-action: none; }
+/* Dragging files and clips must not select words on the way. */
+.editor { -webkit-user-select: none; user-select: none; }
+.editor .chat, .editor input, .editor textarea { -webkit-user-select: text; user-select: text; }
+.thumb { overflow: hidden; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; }
+.card.effect { padding: 8px; }
+.ed-main h3 { color: var(--muted); }
+

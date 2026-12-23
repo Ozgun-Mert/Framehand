@@ -7,8 +7,10 @@ mod m5;
 mod m6;
 mod m7;
 mod m8;
+mod m9;
 pub use m7::check_url;
-pub use m8::{crop_path, search_transcript, subject_x, Hit};
+pub use m8::{crop_path, search_transcript, subject_x, transcribe_voice, Hit};
+pub use m9::LicenseAsk;
 pub mod specs;
 pub mod timearg;
 mod validate;
@@ -87,6 +89,10 @@ pub struct Workspace {
     /// Media kept open for the editor's playback (m5.rs).
     player: Option<m5::Player>,
     use_proxies: bool,
+    /// Only files in the project's folder may be brought in (agents, M9).
+    fenced: bool,
+    /// How long a call waits for the user's answer in the app (M9).
+    ask_wait: std::time::Duration,
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a Value> {
@@ -188,6 +194,8 @@ impl Workspace {
             jobs: JobQueue::new(1),
             player: None,
             use_proxies: true,
+            fenced: false,
+            ask_wait: std::time::Duration::ZERO,
         })
     }
 
@@ -252,6 +260,7 @@ impl Workspace {
         self.project.save_timeline(&tl)?;
         self.project.save_history(video, &history)?;
         self.project.log_transaction(video, &txn, &applied)?;
+        self.keep_used_media(&tl)?;
         Ok(applied)
     }
 
@@ -343,20 +352,14 @@ impl Workspace {
                 Ok(Output::text(framehand_core::summary::summary(&tl)))
             }
             "timeline_get" => self.timeline_get(args),
-            "media_list" => {
-                let m = self.project.media()?;
-                Ok(Output::text(if m.is_empty() {
-                    "no media yet; use media_import".into()
-                } else {
-                    m.iter().map(media_line).collect::<Vec<_>>().join("\n")
-                }))
-            }
+            "video_rename" => self.video_rename(args),
+            "media_list" => self.media_list(),
             "media_search" => {
                 let m = self.project.search_media(s(args, "query")?)?;
                 Ok(Output::text(if m.is_empty() {
                     "no matches".into()
                 } else {
-                    m.iter().map(media_line).collect::<Vec<_>>().join("\n")
+                    m9::media_lines(&m, false, 40)
                 }))
             }
             "media_import" => self.media_import(args),
@@ -551,18 +554,17 @@ impl Workspace {
             }
             "checkpoint_restore" => {
                 let video = s(args, "video")?;
-                let mut tl = self.project.load_checkpoint(video, s(args, "id")?)?;
+                let tl = self.project.load_checkpoint(video, s(args, "id")?)?;
                 let now = self.timeline(video)?;
-                let before = self.project.checkpoint(&now, "before restore")?;
-                let rev = now.rev + 1;
-                tl.rev = rev;
-                for t in &mut tl.tracks {
-                    for it in &mut t.items {
-                        it.set_rev(rev);
-                    }
-                }
+                let before = self.project.checkpoint_now(&now, "before restore")?;
+                let author = self.author.clone();
+                let ed = self.editor(video)?;
+                ed.replace(tl, "restore", author);
+                let tl = ed.timeline().clone();
+                let history = ed.history(HISTORY_KEEP);
+                let rev = tl.rev;
                 self.project.save_timeline(&tl)?;
-                self.editors.remove(video);
+                self.project.save_history(video, &history)?;
                 Ok(Output::text(format!(
                     "restored {} (now rev {rev}); the previous state is {}. Use timeline_summary to see it.",
                     s(args, "id")?,
@@ -651,7 +653,7 @@ impl Workspace {
         let info = self.project.info().clone();
         let f = info.default_format;
         let videos = self.project.videos()?;
-        let media = self.project.media()?;
+        let (media, _) = self.project.all_media()?;
         let mut t = format!(
             "project {} \"{}\" default {}x{} {}fps\n{} media item(s); use media_list\n",
             info.id,
@@ -687,6 +689,11 @@ impl Workspace {
             Some("vertical") => (format.width, format.height) = (1080, 1920),
             Some("square") => (format.width, format.height) = (1080, 1080),
             Some(o) => return bad(format!("unknown format {o}")),
+        }
+        match arg(args, "fps").map(|v| v.as_u64()) {
+            None => {}
+            Some(Some(n @ 1..=240)) => format.fps = framehand_core::Rational::fps(n as u32),
+            Some(_) => return bad("fps must be a whole number from 1 to 240"),
         }
         let memory_version = self.memory_store().version()?;
         let tl = self.project.create_video(s(args, "name")?, Some(format))?;
@@ -764,21 +771,41 @@ impl Workspace {
                 path.display()
             ));
         }
-        let sc = self.sidecar()?;
-        let p = framehand_media::probe(&sc, &path)?;
-        let mode = if b(args, "link") {
-            ImportMode::Link
+        self.check_fence(&path)?;
+        // Agents name files by their place in the project folder.
+        let path = if self.fenced && path.is_relative() {
+            self.project.folder().join(path)
         } else {
-            ImportMode::Copy
+            path
         };
-        let mut rec = self.project.import(&path, mode, p.kind, p.info)?;
-        let license = opt_s(args, "license").map(String::from);
+        let mut license = opt_s(args, "license").map(String::from);
+        let mut rec = match self.import_in_place(&path)? {
+            Some(rec) => {
+                // Whether the user's own sound may be used is theirs to say.
+                if self.fenced && rec.kind == MediaKind::Audio {
+                    license = None;
+                }
+                rec
+            }
+            None => {
+                let sc = self.sidecar()?;
+                let p = framehand_media::probe(&sc, &path)?;
+                let mode = if b(args, "link") {
+                    ImportMode::Link
+                } else {
+                    ImportMode::Copy
+                };
+                self.project.import(&path, mode, p.kind, p.info)?
+            }
+        };
         let tags: Vec<String> = arg(args, "tags")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default();
         if license.is_some() || !tags.is_empty() {
-            rec.license = license;
-            rec.tags = tags;
+            rec.license = license.or(rec.license);
+            if !tags.is_empty() {
+                rec.tags = tags;
+            }
             self.project.update_media(&rec)?;
         }
         let mut t = format!("imported {}", media_line(&rec));
@@ -791,7 +818,7 @@ impl Workspace {
     }
 
     fn media_inspect(&mut self, args: &Value) -> ToolResult<Output> {
-        let rec = self.project.media_record(s(args, "media")?)?;
+        let rec = self.media(s(args, "media")?)?;
         let path = self.project.media_path(&rec);
         let sc = self.sidecar()?;
         let mut out = Output::text(media_line(&rec));
@@ -839,7 +866,8 @@ impl Workspace {
 
     fn clip_add(&mut self, args: &Value) -> ToolResult<Output> {
         let video = s(args, "video")?;
-        let rec = self.project.media_record(s(args, "media")?)?;
+        let rec = self.media(s(args, "media")?)?;
+        let rec = self.need_license(rec, video)?;
         let tl = self.timeline(video)?;
         let fps = tl.format.fps;
         let mut cmds = vec![];
@@ -1124,7 +1152,7 @@ impl Workspace {
             return bad(format!("{id} is not a media clip"));
         };
         let range = tl.item_range(id).expect("located");
-        let rec = self.project.media_record(&clip.media)?;
+        let rec = self.media(&clip.media)?;
         if !rec.info.has_audio() {
             return bad(format!("{} has no audio to find silences in", rec.id));
         }

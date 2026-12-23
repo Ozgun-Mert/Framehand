@@ -190,6 +190,12 @@ impl Workspace {
             .filter(|n| n.to_lowercase().ends_with(".cube") && !n.starts_with('.'))
             .ok_or_else(|| ToolError::BadArgs("give a .cube file".into()))?
             .to_string();
+        self.check_fence(&path)?;
+        let path = if self.fenced && path.is_relative() {
+            self.project.folder().join(path)
+        } else {
+            path
+        };
         let text = std::fs::read_to_string(&path)
             .map_err(|e| ToolError::BadArgs(format!("{}: {e}", path.display())))?;
         let lut = framehand_render::color::Lut::parse(&text)

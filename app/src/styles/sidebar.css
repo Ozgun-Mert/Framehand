@@ -1,0 +1,34 @@
+.sidebar { flex: none; display: flex; flex-direction: column; background: var(--side); padding: 0 8px 8px; min-width: 0; font-size: 13.5px; }
+.sidebar header { display: flex; align-items: center; justify-content: space-between; height: var(--topbar); padding-left: 8px; flex: none; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 600; }
+.side-button { width: 100%; justify-content: flex-start; gap: 10px; background: none; border-color: transparent; padding: 6px 8px; color: var(--soft); flex: none; }
+.side-button:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--text); }
+.side-button.on { background: var(--on); border-color: transparent; color: var(--text); }
+.side-button kbd { margin-left: auto; }
+.sidebar .scroll { flex: 1; overflow: auto; margin: 10px -8px 6px; padding: 0 8px; }
+.sidebar section + section { margin-top: 14px; }
+.sidebar h4 { display: flex; align-items: center; gap: 6px; height: 26px; margin: 0; padding: 0 3px 0 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.sidebar h4 button { margin-left: auto; color: var(--muted); }
+.sidebar .none { color: var(--muted); font-size: 12.5px; padding: 4px 8px; margin: 0; }
+.videos .none { padding-left: 33px; }
+.videos .link { padding-left: 33px; }
+
+.row-item { display: flex; align-items: center; gap: 8px; height: 31px; padding: 0 4px 0 8px; border-radius: 7px; cursor: pointer; color: var(--soft); }
+.row-item:hover { background: var(--hover); color: var(--text); }
+.row-item.on { background: var(--on); color: var(--text); }
+.row-item .name { flex: 1; }
+.row-item.video { padding-left: 33px; }
+section > .row-item.video { padding-left: 8px; }
+.row-item.missing { opacity: .6; }
+/* The folder turns into the arrow that opens it. */
+.lead { display: flex; color: var(--muted); }
+.lead svg + svg { display: none; }
+.row-item:hover .lead svg:first-child:not(:only-child) { display: none; }
+.row-item:hover .lead svg + svg { display: block; }
+.hover { display: none; }
+.row-item:hover .hover, .row-item:focus-within .hover, .row-item:focus-visible .hover { display: inline-flex; }
+.row-item .hover + .hover { margin-left: -6px; }
+.mark { display: flex; align-items: center; justify-content: center; width: 18px; color: var(--muted); flex: none; }
+.mark.needs { color: var(--accent); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.row-item:hover .mark:has(.dot) { display: none; }
