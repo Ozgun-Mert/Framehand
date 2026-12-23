@@ -12,7 +12,8 @@ a React + TypeScript web UI.
 
 Read these first:
 
-- `plan/PLAN.md`: the full plan, decisions, milestones (M0 to M8) and legal notes.
+- `plan/PLAN.md`: the full plan, decisions, milestones (M0 to M9) and legal notes.
+- `plan/M9-UI.md`: the UI redesign, the milestone in progress.
 - `RULES.md`: hard rules. Follow them over anything else here.
 
 ## Layout
@@ -54,8 +55,8 @@ packaging/              scripts that fetch the bundled sidecars (FFmpeg, Kokoro,
                         them against checksums.sha256 and stage the installer
 ```
 
-All milestones in the plan (M0 to M8) are built; new work starts with a plan
-change.
+M0 to M8 in the plan are built; M9 (the UI redesign) is next. New work starts
+with a plan change.
 
 Key ideas in the code:
 

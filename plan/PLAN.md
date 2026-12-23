@@ -24,6 +24,8 @@ A desktop video editor (DaVinci Resolve-style) that is built to be driven by LLM
 | What must be consistent | Characters, brand/style kit, editing style, story/world facts. **Anything can be overridden by the prompt** |
 | Memory scope | **Per project only** (no global library) |
 | Chats | **Project = series/channel, chat = one video** (own timeline) |
+| Projects | **Any folder on the PC** can be a project (decided 2026-12-23). Media in it is used in place; Framehand's own files go in a `.framehand` subfolder. Older projects in `Documents\Framehand` keep their layout (M9) |
+| Look and feel | **Like Claude Code**: sidebar with projects and videos, a quiet chat, one model menu with version numbers. Dark only, own logo and orange accent (decided 2026-12-23, `plan/M9-UI.md`) |
 | Co-editing | **Live edits + undo**: agent edits the real timeline, each agent step = one undo entry + checkpoint |
 | Self-check | **Both**: rule checks always, plus a per-chat "deep check" toggle that renders frames and lets the model look at them |
 | Editor MVP | Core timeline + text/captions/keyframes + audio tools + color & effects |
@@ -139,6 +141,8 @@ Write tools (each = one undo step):
 
 ## 7. Screens
 
+M9 redesigns these screens; `plan/M9-UI.md` has the details and wins where the two differ.
+
 1. **Home**: Claude-like sidebar. Projects as folders; inside a project, a list of videos (each = one chat). New project / new video.
 2. **Chat**: prompt box, model picker (from available CLIs), deep-check toggle, live agent activity (tool calls as readable steps), approvals, small live preview, "Open in editor".
 3. **Editor**: media bin, source/program preview, multi-track timeline, inspector (properties/keyframes), audio mixer, color panel, export. The chat panel can dock on the side so you can watch the agent edit live.
@@ -158,6 +162,7 @@ Write tools (each = one undo step):
 | **M6** polish | Performance (proxies, caching, hardware encode picked automatically: NVENC, AMF or Quick Sync with a test encode, CPU fallback, manual override), OTIO export, templates, crash safety/autosave, an installer with FFmpeg and Kokoro included, agents limited to Framehand's tools, checksum-checked downloads, security review | Daily-usable |
 | **M7** generation | Higgsfield with the user's own subscription: Higgsfield's MCP server (`https://mcp.higgsfield.ai/mcp`) given to Claude Code or Codex only once the user picks a mode in Settings (not chosen or off: agents make videos with Framehand's own tools; ask: each call waits for the user's Allow in the app; auto: calls run without asking), the user signs in once inside the CLI, `generation_import` brings results into `media/` with prompt, model, source and character ids | An agent makes a clip with Higgsfield and edits it into a video |
 | **M8** creator tools | Voice prompts in the chat (whisper), auto vertical 9:16 crop that follows the person, platform export presets (YouTube, TikTok, Instagram: size, length, loudness), search footage by what's said (transcripts) for B-roll | A wide talk clip becomes a captioned vertical short from one spoken request |
+| **M9** UI | The app feels like Claude Code: sidebar, quiet chat, model and effort menu read from the CLIs, chats that continue after Stop or a restart, any folder as a project. Details in `plan/M9-UI.md` | You make and find videos without seeing tool names, forms or ids |
 
 ## 9. Proposed tech choices (inside Tauri + Rust)
 
@@ -283,7 +288,7 @@ Google/Gemini models are **not part of Framehand** (your decision, 2026-12-18). 
 - Not legal advice.
 
 ## 12. Open questions for later
-- Project name/branding and the visual theme (dark like Claude/Resolve?).
+- Project name/branding.
 - Which TTS engine you want as the default (local free vs. cloud quality).
 - Do you want OTIO/Premiere/Resolve XML export, so you can finish videos in Resolve?
 - Rough hardware target (your GPU), which affects hardware encoding and preview quality.
