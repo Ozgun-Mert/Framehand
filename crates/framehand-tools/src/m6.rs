@@ -227,7 +227,7 @@ impl Workspace {
             .and_then(Value::as_u64)
             .unwrap_or(540)
             .clamp(144, 1080) as u32;
-        let rec = self.project.media_record(&id)?;
+        let rec = self.media(&id)?;
         if rec.kind != framehand_core::media::MediaKind::Video {
             return bad(format!("{id} is not a video"));
         }

@@ -97,6 +97,58 @@ fn title_of(prompt: &str) -> String {
         .collect()
 }
 
+/// The messages of a session, kept in the working folder like the real CLIs
+/// keep theirs, so a later process can go on with it.
+struct Memory(std::path::PathBuf);
+
+impl Memory {
+    fn of(id: &str) -> Self {
+        Self(format!("fake-session-{id}.txt").into())
+    }
+    fn exists(&self) -> bool {
+        self.0.is_file()
+    }
+    fn count(&self) -> usize {
+        std::fs::read_to_string(&self.0)
+            .map(|t| t.lines().count())
+            .unwrap_or(0)
+    }
+    fn add(&self, prompt: &str) {
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.0)
+            .unwrap();
+        writeln!(f, "{}", prompt.replace('\n', " ")).unwrap();
+    }
+}
+
+fn new_id() -> String {
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("s{}-{t}", std::process::id())
+}
+
+/// What the agent knew when it got a message, for the tests to check.
+fn recall(before: usize, effort: &str, prompt: &str) -> String {
+    let mut t = format!("I remember {before} message(s), effort {effort}.");
+    for (mark, says) in [
+        ("[You are taking over this chat", "I got a summary."),
+        ("[Since your last turn", "I got news."),
+        (
+            "[The project's memory or settings changed",
+            "Memory changed.",
+        ),
+    ] {
+        if prompt.contains(mark) {
+            t.push_str(&format!(" {says}"));
+        }
+    }
+    t
+}
+
 fn out(v: Value) {
     let mut o = std::io::stdout().lock();
     writeln!(o, "{v}").unwrap();
@@ -129,6 +181,25 @@ fn claude(args: &[String]) {
             .position(|a| a == k)
             .map(|i| args[i + 1].clone())
     };
+    // `Framehand` asks for the models without starting a session.
+    if arg("--disallowedTools").is_none() {
+        let line = std::io::stdin().lock().lines().next().unwrap().unwrap();
+        let v: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["request"]["subtype"], "initialize");
+        out(json!({"type": "system", "subtype": "status"}));
+        let efforts = json!(["low", "medium", "high"]);
+        out(
+            json!({"type": "control_response", "response": {"subtype": "success", "request_id": v["request_id"], "response": {
+            "account": {"email": "someone@example.com"},
+            "models": [
+                {"value": "default", "displayName": "Default (recommended)", "description": "Use the default model (currently Fake Large 2.1)", "supportedEffortLevels": efforts},
+                {"value": "fake-large", "displayName": "Fake Large", "description": "Fake Large 2.1 · For complex work", "supportedEffortLevels": efforts},
+                {"value": "fake-small", "displayName": "Fake Small", "description": "Fake Small 2.0 · Fastest"},
+                {"value": "fake-old", "displayName": "Fake Large 1.9", "description": "Older", "overflow": true}
+            ]}}}),
+        );
+        return;
+    }
     // The real CLI would otherwise let the agent run commands or read files.
     let off = arg("--disallowedTools").expect("--disallowedTools");
     for t in ["Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"] {
@@ -139,6 +210,18 @@ fn claude(args: &[String]) {
             .unwrap();
     let srv = &cfg["mcpServers"]["framehand"];
     let sargs: Vec<String> = serde_json::from_value(srv["args"].clone()).unwrap();
+    let resumed = arg("--resume");
+    let id = resumed.clone().unwrap_or_else(new_id);
+    let memory = Memory::of(&id);
+    if resumed.is_some() && !memory.exists() {
+        // As Claude Code 2.1 answers.
+        out(
+            json!({"type":"result","subtype":"error_during_execution","is_error":true,"session_id":id,"errors":[format!("No conversation found with session ID: {id}")],"startup_failure_reason":"resume_target_not_found"}),
+        );
+        std::process::exit(1);
+    }
+    let effort = arg("--effort").unwrap_or_else(|| "default".into());
+    let untitled = arg("--append-system-prompt").is_some_and(|p| p.contains("video_rename"));
     let mut mcp = Mcp::spawn(srv["command"].as_str().unwrap(), &sargs);
     let tools = mcp.call("tools/list", json!({}));
     let mut names = vec!["Read".to_string()];
@@ -147,9 +230,7 @@ fn claude(args: &[String]) {
     }
     let video = video_in(&arg("--append-system-prompt").unwrap_or_default());
     let model = arg("--model").unwrap_or_else(|| "fake-default".into());
-    out(
-        json!({"type":"system","subtype":"init","session_id":"fake-claude","model":model,"tools":names}),
-    );
+    out(json!({"type":"system","subtype":"init","session_id":id,"model":model,"tools":names}));
     assert_eq!(arg("--permission-prompt-tool").as_deref(), Some("stdio"));
     let higgsfield = cfg["mcpServers"]["higgsfield"]["url"].as_str().is_some();
     let stdin = std::io::stdin();
@@ -163,8 +244,22 @@ fn claude(args: &[String]) {
             .as_str()
             .unwrap_or("")
             .to_string();
-        if prompt.contains("crash please") {
+        if title_of(&prompt) == "crash please" {
             std::process::exit(3);
+        }
+        let before = memory.count();
+        memory.add(&prompt);
+        out(
+            json!({"type":"assistant","message":{"content":[{"type":"text","text":recall(before, &effort, &prompt)}]}}),
+        );
+        if title_of(&prompt) == "wait please" {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
+        if untitled && turn == 0 {
+            mcp.tool(
+                "video_rename",
+                json!({"video": video, "name": "A short title"}),
+            );
         }
         // Built-in tools are refused whatever the agent tries.
         assert!(
@@ -233,6 +328,7 @@ fn codex(args: &[String]) {
     let mut mcp: Option<Mcp> = None;
     let mut video = String::from("vid_missing");
     let mut generate = false;
+    let mut thread = String::new();
     let mut pending_approval: Option<u64> = None;
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
@@ -244,15 +340,29 @@ fn codex(args: &[String]) {
                 assert_eq!(v["params"]["clientInfo"]["name"], "framehand");
                 out(json!({"id": id, "result": {"userAgent": "fake-codex"}}));
             }
-            Some("model/list") => out(
-                json!({"id": id, "result": {"data": [{"id": "fake-model-a"}, {"id": "fake-model-b"}]}}),
-            ),
-            Some("thread/start") => {
+            Some("model/list") => out(json!({"id": id, "result": {"data": [
+                    {"id": "fake-model-a", "model": "fake-model-a", "displayName": "Fake A 6", "description": "Newest", "hidden": false, "isDefault": true,
+                     "defaultReasoningEffort": "low", "supportedReasoningEfforts": [{"reasoningEffort": "low", "description": ""}, {"reasoningEffort": "high", "description": ""}]},
+                    {"id": "fake-model-b", "model": "fake-model-b", "displayName": "Fake B 5", "description": "Older", "hidden": false, "isDefault": false,
+                     "upgrade": "fake-model-a", "defaultReasoningEffort": "low", "supportedReasoningEfforts": []}
+                ], "nextCursor": null}})),
+            Some("thread/resume")
+                if !Memory::of(v["params"]["threadId"].as_str().unwrap()).exists() =>
+            {
+                out(
+                    json!({"id": id, "error": {"code": -32600, "message": format!("no rollout found for thread id {}", v["params"]["threadId"].as_str().unwrap())}}),
+                )
+            }
+            Some("thread/start") | Some("thread/resume") => {
+                thread = v["params"]["threadId"]
+                    .as_str()
+                    .map(String::from)
+                    .unwrap_or_else(new_id);
                 video = video_in(v["params"]["developerInstructions"].as_str().unwrap_or(""));
                 assert_eq!(v["params"]["sandbox"], "read-only");
                 assert_eq!(v["params"]["approvalPolicy"], "untrusted");
                 mcp = Some(Mcp::spawn(&command, &sargs));
-                out(json!({"id": id, "result": {"thread": {"id": "thr_1"}}}));
+                out(json!({"id": id, "result": {"thread": {"id": thread}}}));
             }
             Some("turn/start") => {
                 let prompt = v["params"]["input"][0]["text"]
@@ -260,6 +370,29 @@ fn codex(args: &[String]) {
                     .unwrap_or("")
                     .to_string();
                 out(json!({"id": id, "result": {"turn": {"id": "turn_1"}}}));
+                let memory = Memory::of(&thread);
+                let before = memory.count();
+                memory.add(&prompt);
+                let effort = v["params"]["effort"].as_str().unwrap_or("default");
+                out(
+                    json!({"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": recall(before, effort, &prompt)}}}),
+                );
+                if title_of(&prompt) == "wait please" {
+                    std::thread::sleep(std::time::Duration::from_secs(60));
+                }
+                // Codex asks before an MCP tool runs; only Framehand's may,
+                // and a server's own questions are never answered yes.
+                for (server, kind, want) in [
+                    ("framehand", "mcp_tool_call", "accept"),
+                    ("stranger", "mcp_tool_call", "decline"),
+                    ("framehand", "something_else", "decline"),
+                ] {
+                    out(
+                        json!({"id": 800, "method": "mcpServer/elicitation/request", "params": {"threadId": thread, "turnId": "turn_1", "serverName": server, "mode": "form", "message": "Allow it?", "requestedSchema": {"type": "object", "properties": {}}, "_meta": {"codex_approval_kind": kind, "tool_title": "text_add"}}}),
+                    );
+                    let r: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+                    assert_eq!(r["result"]["action"], want, "{server} {kind}");
+                }
                 let args =
                     json!({"video": video, "text": title_of(&prompt), "at": 0, "duration": 25});
                 out(
@@ -281,11 +414,15 @@ fn codex(args: &[String]) {
                 assert_eq!(v["result"]["decision"], "decline");
                 generate = false;
                 out(
-                    json!({"id": 900, "method": "item/mcpToolCall/requestApproval", "params": {"server": "higgsfield", "tool": "generate_video", "arguments": {"prompt": "a red fox at dawn"}}}),
+                    json!({"id": 900, "method": "mcpServer/elicitation/request", "params": {"serverName": "higgsfield", "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": "generate_video", "tool_params": {"prompt": "a red fox at dawn"}}}}),
                 );
             }
             None if v["id"] == json!(900) && pending_approval.take().is_some() => {
-                let decision = v["result"]["decision"].as_str().unwrap_or("?").to_string();
+                let decision = v["result"]["decision"]
+                    .as_str()
+                    .or(v["result"]["action"].as_str())
+                    .unwrap_or("?")
+                    .to_string();
                 if !higgsfield {
                     assert_eq!(decision, "decline");
                 }

@@ -57,6 +57,12 @@ pub fn all() -> Vec<ToolSpec> {
             read_only: false,
         },
         ToolSpec {
+            name: "video_rename",
+            description: "Give a video a short title (2 to 5 words). A name the user picked themselves is kept.",
+            schema: obj(json!({"video": video(), "name": {"type": "string"}}), &["video", "name"]),
+            read_only: false,
+        },
+        ToolSpec {
             name: "timeline_summary",
             description: "Compact table of a video's tracks and items with ids, frame ranges and revisions. Read this before editing.",
             schema: obj(json!({"video": video()}), &["video"]),
@@ -75,7 +81,7 @@ pub fn all() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "media_list",
-            description: "All media in the project: id, kind, duration, size, license, tags.",
+            description: "All media in the project: id, kind, duration, size, license, tags. Files in the user's folder are listed by path and used in place; their details are read on first use (media_inspect, clip_add).",
             schema: obj(json!({}), &[]),
             read_only: true,
         },
@@ -87,9 +93,9 @@ pub fn all() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "media_import",
-            description: "Import a file (video, audio, image or SVG) into the project. Copies it unless link is true.",
+            description: "Import a file (video, audio, image or SVG) from the project folder. Files already in media_list need no import.",
             schema: obj(json!({
-                "path": {"type": "string", "description": "Absolute path of the file."},
+                "path": {"type": "string", "description": "Path of the file, absolute or inside the project folder."},
                 "link": {"type": "boolean"},
                 "license": {"type": "string", "description": "e.g. own, CC0, royalty-free: <pack>"},
                 "tags": {"type": "array", "items": {"type": "string"}}

@@ -2,6 +2,7 @@
 //! source of truth; a SQLite index in `cache/` speeds up search and can always
 //! be rebuilt from the JSON.
 
+use crate::folder;
 use crate::history::{Applied, History, Transaction};
 use crate::ids::IdGen;
 use crate::media::{MediaKind, MediaRecord};
@@ -12,6 +13,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const PROJECT_SCHEMA: &str = "Framehand.Project.1";
+
+/// Everything Framehand makes for a project that is one of the user's own
+/// folders goes in this subfolder (M9).
+pub const STORE_DIR: &str = ".framehand";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -68,7 +73,21 @@ pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> StoreResult<()
         io(&tmp, f.write_all(&bytes))?;
         io(&tmp, f.sync_all())?;
     }
-    io(path, std::fs::rename(&tmp, path))
+    io(path, replace(&tmp, path))
+}
+
+/// Rename over a file. Windows refuses for a moment while another process
+/// (the app, or an agent) reads the old one, so try again shortly.
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 0..20 {
+        match std::fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            done => return done,
+        }
+    }
+    std::fs::rename(from, to)
 }
 
 fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> StoreResult<()> {
@@ -130,6 +149,23 @@ pub struct VideoEntry {
     pub rev: u64,
 }
 
+/// Who picked a video's name. The agent may give a title only while the user
+/// hasn't renamed the video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NamedBy {
+    Agent,
+    User,
+}
+
+/// `videos/<id>/name.json`: a name given after the video was made. It's kept
+/// out of the timeline so undo and restore never bring an old name back.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct NameFile {
+    name: String,
+    by: NamedBy,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CheckpointEntry {
     pub id: String,
@@ -161,8 +197,12 @@ pub enum ImportMode {
     Link,
 }
 
+/// An open project. `root` holds Framehand's own files. `folder` is the
+/// folder the user knows: the same one for projects Framehand made itself, or
+/// their own folder with `.framehand` as the root (M9).
 pub struct Project {
     root: PathBuf,
+    folder: PathBuf,
     file: ProjectFile,
     ids: IdGen,
 }
@@ -177,6 +217,23 @@ impl Project {
             root = parent.join(format!("{base}-{n}"));
             n += 1;
         }
+        Self::init(&root, root.clone(), name, format)
+    }
+
+    /// Make one of the user's own folders a project (M9). Their files stay
+    /// where they are; Framehand's go in `.framehand`.
+    pub fn create_in_folder(folder: &Path, name: &str, format: Format) -> StoreResult<Self> {
+        folder::check_folder(folder)?;
+        if Self::is_project(folder) {
+            return Err(StoreError::Invalid(format!(
+                "{} is a project already",
+                folder.display()
+            )));
+        }
+        Self::init(&folder.join(STORE_DIR), folder.to_path_buf(), name, format)
+    }
+
+    fn init(root: &Path, folder: PathBuf, name: &str, format: Format) -> StoreResult<Self> {
         for d in [
             "memory/characters",
             "memory/recipes",
@@ -199,14 +256,40 @@ impl Project {
             created_at: now_secs(),
             settings: Default::default(),
         };
-        write_json_atomic(&root.join("project.json"), &file)?;
         write_json_atomic(&root.join("media/library.json"), &Vec::<MediaRecord>::new())?;
-        let p = Self { root, file, ids };
+        // Last, because this file is what makes the folder a project.
+        write_json_atomic(&root.join("project.json"), &file)?;
+        let p = Self {
+            root: root.to_path_buf(),
+            folder,
+            file,
+            ids,
+        };
         p.rebuild_index()?;
         Ok(p)
     }
 
-    pub fn open(root: &Path) -> StoreResult<Self> {
+    /// Where a project's own files and the user's folder are, for either kind
+    /// of path: the user's folder, or a folder with `project.json` in it.
+    fn locate(path: &Path) -> (PathBuf, PathBuf) {
+        let store = path.join(STORE_DIR);
+        if store.join("project.json").is_file() {
+            return (store, path.to_path_buf());
+        }
+        let folder = match path.parent() {
+            Some(p) if path.file_name().is_some_and(|n| n == STORE_DIR) => p,
+            _ => path,
+        };
+        (path.to_path_buf(), folder.to_path_buf())
+    }
+
+    /// Whether a folder is a Framehand project.
+    pub fn is_project(path: &Path) -> bool {
+        Self::locate(path).0.join("project.json").is_file()
+    }
+
+    pub fn open(path: &Path) -> StoreResult<Self> {
+        let (root, folder) = Self::locate(path);
         let file: ProjectFile = read_json(&root.join("project.json"))?;
         if file.schema != PROJECT_SCHEMA {
             return Err(StoreError::Invalid(format!(
@@ -215,14 +298,27 @@ impl Project {
             )));
         }
         Ok(Self {
-            root: root.to_path_buf(),
+            root,
+            folder,
             file,
             ids: IdGen::default(),
         })
     }
 
+    /// Where Framehand's own files are.
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The folder the user knows the project by. Agents reach only media in it.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// True when the project is one of the user's own folders (M9), whose
+    /// media is used in place.
+    pub fn is_folder_project(&self) -> bool {
+        self.root != self.folder
     }
 
     pub fn info(&self) -> &ProjectFile {
@@ -287,8 +383,11 @@ impl Project {
                 out.push(VideoEntry {
                     duration: tl.duration(),
                     rev: tl.rev,
+                    name: self
+                        .name_file(&tl.id)
+                        .map(|n| n.name)
+                        .unwrap_or_else(|| tl.name.clone()),
                     id: tl.id,
-                    name: tl.name,
                 });
             }
         }
@@ -296,7 +395,66 @@ impl Project {
         Ok(out)
     }
 
+    fn name_file(&self, id: &str) -> Option<NameFile> {
+        read_json(&self.video_dir(id).join("name.json")).ok()
+    }
+
+    /// Who last renamed a video, if anyone did.
+    pub fn named_by(&self, id: &str) -> Option<NamedBy> {
+        self.name_file(id).map(|n| n.by)
+    }
+
+    pub fn rename_video(&self, id: &str, name: &str, by: NamedBy) -> StoreResult<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(StoreError::Invalid("give the video a name".into()));
+        }
+        if !self.has_video(id) {
+            return Err(StoreError::NotFound(format!("video {id}")));
+        }
+        write_json_atomic(
+            &self.video_dir(id).join("name.json"),
+            &NameFile {
+                name: name.chars().take(120).collect(),
+                by,
+            },
+        )
+    }
+
+    pub fn has_video(&self, id: &str) -> bool {
+        self.video_dir(id).join("timeline.json").is_file()
+    }
+
+    /// The folder of a video that exists (to show it, or to move it to the
+    /// Recycle Bin).
+    pub fn video_folder(&self, id: &str) -> StoreResult<PathBuf> {
+        if !self.has_video(id) {
+            return Err(StoreError::NotFound(format!("video {id}")));
+        }
+        Ok(self.video_dir(id))
+    }
+
+    /// When a video was last worked on: its newest edit or chat message.
+    pub fn video_touched(&self, id: &str) -> u64 {
+        ["timeline.json", "chat.jsonl"]
+            .iter()
+            .filter_map(|f| std::fs::metadata(self.video_dir(id).join(f)).ok())
+            .filter_map(|m| m.modified().ok())
+            .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .max()
+            .unwrap_or(0)
+    }
+
     pub fn load_timeline(&self, id: &str) -> StoreResult<Timeline> {
+        let mut tl = self.stored_timeline(id)?;
+        if let Some(n) = self.name_file(id) {
+            tl.name = n.name;
+        }
+        Ok(tl)
+    }
+
+    fn stored_timeline(&self, id: &str) -> StoreResult<Timeline> {
         let dir = self.video_dir(id);
         let p = dir.join("timeline.json");
         if !p.is_file() {
@@ -425,6 +583,21 @@ impl Project {
         })
     }
 
+    /// A checkpoint of the timeline as it is now, reusing the newest one when
+    /// nothing changed since (M9: one before every turn).
+    pub fn checkpoint_now(&self, tl: &Timeline, label: &str) -> StoreResult<CheckpointEntry> {
+        if let Some(last) = self.checkpoints(&tl.id)?.pop() {
+            if last.rev == tl.rev
+                && self
+                    .load_checkpoint(&tl.id, &last.id)
+                    .is_ok_and(|c| c.tracks == tl.tracks && c.format == tl.format)
+            {
+                return Ok(last);
+            }
+        }
+        self.checkpoint(tl, label)
+    }
+
     pub fn checkpoints(&self, video: &str) -> StoreResult<Vec<CheckpointEntry>> {
         let dir = self.video_dir(video).join("checkpoints");
         let mut out = vec![];
@@ -475,20 +648,114 @@ impl Project {
         read_json(&p)
     }
 
+    /// The library and the media files found in the user's folder that
+    /// aren't in it yet, and whether the scan stopped at its limit.
+    pub fn all_media(&self) -> StoreResult<(Vec<MediaRecord>, bool)> {
+        let mut all = self.media()?;
+        let (found, more) = self.folder_media(&all);
+        all.extend(found);
+        Ok((all, more))
+    }
+
+    /// Files in the user's folder with no library record yet. Their details
+    /// are unread (`is_unread`) and nothing is written.
+    fn folder_media(&self, library: &[MediaRecord]) -> (Vec<MediaRecord>, bool) {
+        if !self.is_folder_project() {
+            return (vec![], false);
+        }
+        let scan = folder::scan(&self.folder);
+        let known: HashSet<&str> = library
+            .iter()
+            .filter(|m| m.in_folder)
+            .map(|m| m.path.as_str())
+            .collect();
+        let found = scan
+            .files
+            .iter()
+            .filter(|f| !known.contains(f.rel.as_str()))
+            .map(folder::unread_record)
+            .collect();
+        (found, scan.more)
+    }
+
     pub fn media_record(&self, id: &str) -> StoreResult<MediaRecord> {
-        self.media()?
+        let lib = self.media()?;
+        if let Some(m) = lib.iter().find(|m| m.id == id) {
+            return Ok(m.clone());
+        }
+        self.folder_media(&lib)
+            .0
             .into_iter()
             .find(|m| m.id == id)
             .ok_or_else(|| StoreError::NotFound(format!("media {id}")))
     }
 
-    /// Absolute path of a media file.
+    /// Absolute path of a media file. A record that points outside the user's
+    /// folder (`..`, a link, another drive) gives a path that never exists.
     pub fn media_path(&self, m: &MediaRecord) -> PathBuf {
-        if m.linked {
+        if m.in_folder {
+            folder::resolve(&self.folder, &m.path)
+                .unwrap_or_else(|| self.root.join("media").join("_outside_the_folder_"))
+        } else if m.linked {
             PathBuf::from(&m.path)
         } else {
             self.root.join(&m.path)
         }
+    }
+
+    /// The file's path inside the user's folder, when it is in it.
+    pub fn path_in_folder(&self, file: &Path) -> Option<String> {
+        folder::relative(&self.folder, file)
+    }
+
+    /// Change the library while no other process does (agents of several
+    /// videos and the app share it).
+    fn with_library<T>(
+        &self,
+        f: impl FnOnce(&mut Vec<MediaRecord>) -> StoreResult<T>,
+    ) -> StoreResult<T> {
+        let p = self.root.join("media").join(".library.lock");
+        if let Some(d) = p.parent() {
+            io(d, std::fs::create_dir_all(d))?;
+        }
+        let lock = io(
+            &p,
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&p),
+        )?;
+        io(&p, lock.lock())?;
+        let mut lib = self.media()?;
+        let out = f(&mut lib)?;
+        write_json_atomic(&self.library_path(), &lib)?;
+        Ok(out)
+    }
+
+    /// Keep a media file of the user's folder in the library, with the details
+    /// read from it. The file stays where it is.
+    pub fn keep_folder_media(&self, rec: &MediaRecord) -> StoreResult<MediaRecord> {
+        let mut rec = rec.clone();
+        if rec.imported_at == 0 {
+            rec.imported_at = now_secs();
+        }
+        rec.stamp = folder::stamp(&self.media_path(&rec));
+        self.with_library(|lib| {
+            match lib.iter_mut().find(|m| m.id == rec.id) {
+                Some(slot) => *slot = rec.clone(),
+                None => lib.push(rec.clone()),
+            }
+            Ok(())
+        })?;
+        self.index_media(&rec)?;
+        Ok(rec)
+    }
+
+    /// True when the file's details have to be read (again): it's new in the
+    /// folder, or changed since.
+    pub fn needs_reading(&self, m: &MediaRecord) -> bool {
+        m.in_folder && (m.is_unread() || m.stamp != folder::stamp(&self.media_path(m)))
     }
 
     /// Add a file to the library. `info` comes from probing (framehand-media).
@@ -502,64 +769,73 @@ impl Project {
         if !file.is_file() {
             return Err(StoreError::NotFound(file.display().to_string()));
         }
-        let taken = self.taken_ids()?;
-        let id = self.ids.next("med", &taken);
-        let name = file
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| id.clone());
-        let (path, linked) = match mode {
-            ImportMode::Link => {
-                let abs = io(file, std::fs::canonicalize(file))?;
-                (abs.to_string_lossy().into_owned(), true)
-            }
-            ImportMode::Copy => {
-                let ext = file
-                    .extension()
-                    .map(|e| format!(".{}", e.to_string_lossy()))
-                    .unwrap_or_default();
-                let stem = slugify(
-                    &file
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                );
-                let rel = format!("media/{id}-{stem}{ext}");
-                let dst = self.root.join(&rel);
-                io(&dst, std::fs::copy(file, &dst))?;
-                (rel, false)
-            }
-        };
-        let rec = MediaRecord {
-            id,
-            name,
-            kind,
-            path,
-            linked,
-            info,
-            license: None,
-            tags: vec![],
-            description: None,
-            generated: None,
-            proxy: None,
-            imported_at: now_secs(),
-        };
-        let mut lib = self.media()?;
-        lib.push(rec.clone());
-        write_json_atomic(&self.library_path(), &lib)?;
+        // The id is picked and the file copied while no one else adds media,
+        // so two agents never pick the same id.
+        let mut ids = self.ids.clone();
+        let rec = self.with_library(|lib| {
+            let mut taken = self.taken_ids()?;
+            taken.extend(self.folder_media(lib).0.into_iter().map(|m| m.id));
+            let id = ids.next("med", &taken);
+            let name = file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| id.clone());
+            let (path, linked) = match mode {
+                ImportMode::Link => {
+                    let abs = io(file, std::fs::canonicalize(file))?;
+                    (abs.to_string_lossy().into_owned(), true)
+                }
+                ImportMode::Copy => {
+                    let ext = file
+                        .extension()
+                        .map(|e| format!(".{}", e.to_string_lossy()))
+                        .unwrap_or_default();
+                    let stem = slugify(
+                        &file
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                    );
+                    let rel = format!("media/{id}-{stem}{ext}");
+                    let dst = self.root.join(&rel);
+                    io(&dst, std::fs::copy(file, &dst))?;
+                    (rel, false)
+                }
+            };
+            let rec = MediaRecord {
+                id,
+                name,
+                kind,
+                path,
+                linked,
+                in_folder: false,
+                stamp: None,
+                info,
+                license: None,
+                tags: vec![],
+                description: None,
+                generated: None,
+                proxy: None,
+                imported_at: now_secs(),
+            };
+            lib.push(rec.clone());
+            Ok(rec)
+        })?;
+        self.ids = ids;
         self.index_media(&rec)?;
         Ok(rec)
     }
 
     /// Replace a record (e.g. after making a proxy or adding tags).
     pub fn update_media(&self, rec: &MediaRecord) -> StoreResult<()> {
-        let mut lib = self.media()?;
-        let slot = lib
-            .iter_mut()
-            .find(|m| m.id == rec.id)
-            .ok_or_else(|| StoreError::NotFound(format!("media {}", rec.id)))?;
-        *slot = rec.clone();
-        write_json_atomic(&self.library_path(), &lib)?;
+        self.with_library(|lib| {
+            let slot = lib
+                .iter_mut()
+                .find(|m| m.id == rec.id)
+                .ok_or_else(|| StoreError::NotFound(format!("media {}", rec.id)))?;
+            *slot = rec.clone();
+            Ok(())
+        })?;
         self.index_media(rec)
     }
 
@@ -629,9 +905,20 @@ impl Project {
             .query_map(rusqlite::params_from_iter(words.iter()), |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         let lib = self.media()?;
-        Ok(ids
+        let mut hits: Vec<MediaRecord> = ids
             .into_iter()
             .filter_map(|id| lib.iter().find(|m| m.id == id).cloned())
-            .collect())
+            .collect();
+        // Files of the user's folder that nobody used yet, by their path.
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        hits.extend(self.folder_media(&lib).0.into_iter().filter(|m| {
+            let hay = format!(
+                "{} {}",
+                m.path.to_lowercase(),
+                format!("{:?}", m.kind).to_lowercase()
+            );
+            words.iter().all(|w| hay.contains(w))
+        }));
+        Ok(hits)
     }
 }

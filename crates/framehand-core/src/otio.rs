@@ -178,6 +178,8 @@ mod tests {
             kind: MediaKind::Video,
             path: "x".into(),
             linked: false,
+            in_folder: false,
+            stamp: None,
             info: MediaInfo {
                 duration_secs: Some(10.0),
                 ..Default::default()

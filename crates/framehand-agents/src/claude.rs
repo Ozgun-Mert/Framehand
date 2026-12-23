@@ -89,7 +89,33 @@ pub fn args(cfg: &SessionConfig, mcp_config: &std::path::Path) -> Vec<String> {
         a.push("--model".into());
         a.push(m.into());
     }
+    if let Some(e) = cfg.effort.as_deref().filter(|e| !e.is_empty()) {
+        a.push("--effort".into());
+        a.push(e.into());
+    }
+    if let Some(id) = cfg.resume.as_deref().filter(|r| !r.is_empty()) {
+        a.push("--resume".into());
+        a.push(id.into());
+    }
     a
+}
+
+/// The error text of a `result` line: what the CLI says, else its kind.
+fn result_error(v: &Value) -> String {
+    v["result"]
+        .as_str()
+        .or_else(|| v["errors"][0].as_str())
+        .map(String::from)
+        .unwrap_or_else(|| v["subtype"].as_str().unwrap_or("unknown error").into())
+}
+
+/// Claude Code couldn't find the session to resume. It says so before it
+/// starts (no `init` line) and calls no model.
+fn session_gone(v: &Value) -> bool {
+    v["type"] == "result"
+        && v["is_error"].as_bool().unwrap_or(false)
+        && (v["startup_failure_reason"] == "resume_target_not_found"
+            || result_error(v).contains("No conversation found"))
 }
 
 fn result_text(content: &Value) -> Option<String> {
@@ -103,6 +129,49 @@ fn result_text(content: &Value) -> Option<String> {
         _ => return None,
     };
     (!t.is_empty()).then(|| t.chars().take(600).collect())
+}
+
+/// The models the signed-in Claude Code offers, as its own menu shows them
+/// (plan M9 3.6). It answers an `initialize` control request without calling a
+/// model. The answer also has an account part: only `models` is read, and
+/// nothing is logged (RULES 5).
+pub fn list_models(bin: &std::path::Path, workdir: &std::path::Path) -> AgentResult<Value> {
+    std::fs::create_dir_all(workdir)?;
+    let mut child = crate::command(bin)
+        .current_dir(workdir)
+        .args(["-p", "--input-format", "stream-json"])
+        .args(["--output-format", "stream-json", "--verbose"])
+        .args(["--strict-mcp-config", "--mcp-config"])
+        .arg(r#"{"mcpServers":{}}"#)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| AgentError::Spawn(bin.display().to_string(), e))?;
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let rx = line_reader(child.stdout.take().expect("piped stdout"));
+    let ask = json!({"type": "control_request", "request_id": "models",
+        "request": {"subtype": "initialize"}});
+    let _ = writeln!(stdin, "{ask}").and_then(|_| stdin.flush());
+    let end = std::time::Instant::now() + Duration::from_secs(30);
+    let answer = loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(line) => {
+                let Ok(mut v) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if v["type"] == "control_response" {
+                    break Ok(v["response"]["response"]["models"].take());
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => break Err(AgentError::Timeout("claude".into())),
+            Err(RecvTimeoutError::Disconnected) => break Err(AgentError::Exited("claude".into())),
+        }
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    answer
 }
 
 impl ClaudeDriver {
@@ -218,10 +287,7 @@ pub(crate) fn map_line(
         Some("result") => {
             if v["is_error"].as_bool().unwrap_or(false) {
                 out.push(AgentEvent::Error {
-                    message: v["result"]
-                        .as_str()
-                        .map(String::from)
-                        .unwrap_or_else(|| v["subtype"].to_string()),
+                    message: result_error(v),
                 });
             }
             let mut usage = v["usage"].clone();
@@ -275,22 +341,31 @@ impl Driver for ClaudeDriver {
             "content": [{"type": "text", "text": prompt}]}})
         .to_string();
         log_line(&self.cfg.raw_log, ">>", &line);
-        writeln!(self.stdin, "{line}").map_err(|_| AgentError::Exited("claude".into()))?;
-        self.stdin
-            .flush()
-            .map_err(|_| AgentError::Exited("claude".into()))?;
+        let sent = writeln!(self.stdin, "{line}").and_then(|_| self.stdin.flush());
+        // A CLI that couldn't resume is gone already, but said why.
+        if sent.is_err() && (self.cfg.resume.is_none() || self.started) {
+            return Err(AgentError::Exited("claude".into()));
+        }
         loop {
             let line = match self.rx.recv_timeout(self.turn_timeout) {
                 Ok(l) => l,
                 Err(RecvTimeoutError::Timeout) => return Err(AgentError::Timeout("claude".into())),
+                // Resuming can also end with only a line on stderr.
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err(AgentError::Exited("claude".into()))
+                    return Err(if self.cfg.resume.is_some() && !self.started {
+                        AgentError::SessionGone
+                    } else {
+                        AgentError::Exited("claude".into())
+                    })
                 }
             };
             log_line(&self.cfg.raw_log, "<<", &line);
             let Ok(v) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
+            if self.cfg.resume.is_some() && !self.started && session_gone(&v) {
+                return Err(AgentError::SessionGone);
+            }
             if v["type"] == "control_request" {
                 let (reply, ev) = permission(&self.cfg, &v);
                 if let Some(e) = ev {
@@ -344,6 +419,8 @@ mod tests {
             mcp_command: "framehand".into(),
             mcp_args: vec![],
             model: Some("sonnet".into()),
+            effort: Some("high".into()),
+            resume: Some("abc".into()),
             system_prompt: "You edit video vid_1.".into(),
             raw_log: None,
             remote: vec![],
@@ -364,6 +441,19 @@ mod tests {
         }
         let m = a.iter().position(|x| x == "--model").unwrap();
         assert_eq!(a[m + 1], "sonnet");
+        assert!(a.windows(2).any(|w| w == ["--effort", "high"]));
+        assert!(a.windows(2).any(|w| w == ["--resume", "abc"]));
+    }
+
+    #[test]
+    fn knows_a_missing_session_from_other_errors() {
+        // As Claude Code 2.1 answers.
+        assert!(session_gone(&json!({"type": "result",
+            "subtype": "error_during_execution", "is_error": true,
+            "errors": ["No conversation found with session ID: x"]})));
+        let limit = json!({"type": "result", "is_error": true, "result": "usage limit reached"});
+        assert!(!session_gone(&limit));
+        assert_eq!(result_error(&limit), "usage limit reached");
     }
 
     #[test]

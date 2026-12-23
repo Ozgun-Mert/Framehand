@@ -254,7 +254,7 @@ impl Workspace {
         fps: framehand_core::Rational,
         shapes: &[&str],
     ) -> ToolResult<Vec<MouthCue>> {
-        let rec = self.project.media_record(media)?;
+        let rec = self.media(media)?;
         let path = self.project.media_path(&rec);
         let sc = self.sidecar()?;
         let rate = 8000u32;
@@ -542,7 +542,7 @@ impl Workspace {
         let fps = tl.format.fps;
         let media = self.project.media()?;
         let rec = match opt_s(args, "media") {
-            Some(id) => self.project.media_record(id)?,
+            Some(id) => self.media(id)?,
             None => {
                 let mood = opt_s(args, "mood").map(str::to_lowercase);
                 let mut pick: Vec<&MediaRecord> = media
@@ -577,6 +577,7 @@ impl Workspace {
                 .clone()
             }
         };
+        let rec = self.need_license(rec, video)?;
         if rec.license.as_deref().unwrap_or("").trim().is_empty() {
             return bad(format!(
                 "{} has no license on record; only clearly licensed music can be used (set it with media_import's license)",
@@ -639,7 +640,7 @@ impl Workspace {
         for t in tl.tracks.iter().filter(|t| t.id != skip_track && !t.muted) {
             for p in t.placed() {
                 let Item::Clip(c) = p.item else { continue };
-                let rec = match self.project.media_record(&c.media) {
+                let rec = match self.media(&c.media) {
                     Ok(r) if r.info.has_audio() && r.kind != MediaKind::Image => r,
                     _ => continue,
                 };
@@ -754,12 +755,7 @@ impl Workspace {
         rec: &MediaRecord,
         language: Option<&str>,
     ) -> ToolResult<stt::Transcript> {
-        let cache = self
-            .project
-            .root()
-            .join("cache")
-            .join("analysis")
-            .join(format!("{}.transcript.json", rec.id));
+        let cache = self.transcript_path(&rec.id);
         if let Ok(bytes) = std::fs::read(&cache) {
             if let Ok(t) = serde_json::from_slice::<stt::Transcript>(&bytes) {
                 if language.is_none_or(|l| l == t.language) {
@@ -793,7 +789,7 @@ impl Workspace {
     }
 
     pub(crate) fn media_transcribe(&mut self, args: &Value) -> ToolResult<Output> {
-        let rec = self.project.media_record(s(args, "media")?)?;
+        let rec = self.media(s(args, "media")?)?;
         if !rec.info.has_audio() {
             return bad(format!("{} has no audio", rec.id));
         }
@@ -997,7 +993,7 @@ impl Workspace {
                     rig.default_pose
                 ));
             } else if let Some(r) = ch.refs.first() {
-                let rec = self.project.media_record(r)?;
+                let rec = self.media(r)?;
                 let path = self.project.media_path(&rec);
                 let sc = self.sidecar()?;
                 let tmp = std::env::temp_dir().join(format!(

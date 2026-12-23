@@ -79,8 +79,3 @@ pub fn detect(cli: Cli) -> CliInfo {
 pub fn detect_all() -> Vec<CliInfo> {
     vec![detect(Cli::Claude), detect(Cli::Codex)]
 }
-
-/// Model names Claude Code accepts as `--model` aliases. Claude Code has no
-/// command that lists models, so the picker offers its documented aliases and
-/// the model the CLI reports when a chat starts; anything else can be typed.
-pub const CLAUDE_MODEL_ALIASES: &[&str] = &["sonnet", "opus", "haiku"];

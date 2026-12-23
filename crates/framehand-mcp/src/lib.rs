@@ -50,14 +50,27 @@ pub fn tool_list() -> Vec<Tool> {
 
 impl FramehandServer {
     /// Open the project at `root`. Changes are recorded as made by agent
-    /// session `session` (for undo history and "changed by user" checks).
+    /// session `session` (for undo history and "changed by user" checks). The
+    /// session can bring in only files of the project's own folder (M9).
     pub fn open(root: &Path, session: &str) -> Result<Self, McpServerError> {
+        Self::open_waiting(root, session, std::time::Duration::ZERO)
+    }
+
+    /// The same, for the app: a call that needs the user's answer waits this
+    /// long for it.
+    pub fn open_waiting(
+        root: &Path,
+        session: &str,
+        wait: std::time::Duration,
+    ) -> Result<Self, McpServerError> {
         let ws = Workspace::open(
             root,
             Author::Agent {
                 session: session.to_string(),
             },
-        )?;
+        )?
+        .fenced()
+        .with_ask_wait(wait);
         Ok(Self {
             ws: Arc::new(Mutex::new(ws)),
             tools: Arc::new(tool_list()),
