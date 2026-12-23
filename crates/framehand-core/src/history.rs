@@ -234,6 +234,22 @@ impl Editor {
         })
     }
 
+    /// Put a whole earlier timeline in place (restoring a checkpoint) as one
+    /// undo step, so Undo brings back what was there.
+    pub fn replace(&mut self, timeline: Timeline, label: &str, author: Author) {
+        let current = std::mem::replace(&mut self.timeline, timeline);
+        self.restore_revs(&current);
+        self.undo.push(Step {
+            label: label.into(),
+            author,
+            before: current,
+        });
+        if self.undo.len() > self.max_undo {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
     /// Undo the last transaction. Returns its label.
     pub fn undo(&mut self) -> Option<String> {
         let step = self.undo.pop()?;

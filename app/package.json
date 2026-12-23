@@ -7,21 +7,28 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:pretend": "vite build --mode pretend --outDir dist-pretend",
+    "test": "vitest run",
+    "screens": "npm run build:pretend && node scripts/screens.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
+    "lucide-react": "^1.96.0",
     "react": "^19",
-    "react-dom": "^19"
+    "react-dom": "^19",
+    "react-markdown": "^10.1.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^5",
+    "playwright-core": "^1.66.1",
     "typescript": "^5",
-    "vite": "^7"
+    "vite": "^7",
+    "vitest": "^5.1.2"
   }
 }

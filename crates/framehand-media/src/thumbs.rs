@@ -1,5 +1,5 @@
 use crate::sidecar::ts;
-use crate::{MediaResult, Sidecar};
+use crate::{MediaError, MediaResult, Sidecar};
 use framehand_core::Rational;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -22,6 +22,29 @@ pub fn thumbnail(sc: &Sidecar, src: &Path, secs: f64, width: u32, out: &Path) ->
         OsStr::new("4"),
         out.as_os_str(),
     ])
+}
+
+/// One frame at `secs` as JPEG bytes, `width` pixels wide, for the app's media
+/// bin. Nothing is written to disk.
+pub fn picture(sc: &Sidecar, src: &Path, secs: f64, width: u32) -> MediaResult<Vec<u8>> {
+    let mut cmd = sc.ffmpeg();
+    if secs > 0.0 {
+        cmd.args(["-ss", &ts(secs)]);
+    }
+    let out = cmd
+        .arg("-i")
+        .arg(src)
+        .args(["-map", "0:v:0", "-frames:v", "1"])
+        .args(["-vf", &format!("scale={width}:-2")])
+        .args(["-q:v", "4", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"])
+        .output()?;
+    if out.stdout.is_empty() {
+        return Err(MediaError::Invalid(format!(
+            "no picture at {secs:.2}s in {}",
+            src.display()
+        )));
+    }
+    Ok(out.stdout)
 }
 
 /// A grid of `cols`x`rows` evenly spaced frames in one JPEG (plan P6: agents

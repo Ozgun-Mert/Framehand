@@ -369,12 +369,12 @@ async fn media_frame(
     secs: f64,
     width: u32,
 ) -> Res<String> {
-    b.media_frame(&project, &media, secs, width)
+    slow(b, move |b| b.media_frame(&project, &media, secs, width)).await
 }
 
 #[tauri::command]
 async fn media_peaks(b: B<'_>, project: PathBuf, media: String, buckets: usize) -> Res<Vec<f32>> {
-    b.media_peaks(&project, &media, buckets)
+    slow(b, move |b| b.media_peaks(&project, &media, buckets)).await
 }
 
 #[tauri::command]

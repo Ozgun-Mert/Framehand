@@ -82,13 +82,13 @@ export default function ColorPanel(p: Props) {
       {error && <p className="error small">{error}</p>}
       {!ctx ? <p className="muted small">Select a video clip, picture or adjustment item to grade it.</p> : (
         <>
-          <h3>Effects on {ctx.id}</h3>
+          <h3>Effects</h3>
           {(item!.effects ?? []).map((e, i) => {
             const base = `/effects/${i}`;
             return (
               <div key={i} className="effect card">
                 <div className="row">
-                  <strong>{e.type === "lut" ? `LUT ${e.file}` : e.type}</strong>
+                  <strong>{e.type === "lut" ? `LUT ${e.file}` : { color: "Colour", blur: "Blur", vignette: "Vignette" }[e.type]}</strong>
                   <span className="spacer" />
                   <label className="check"><input type="checkbox" checked={e.on !== false}
                     onChange={(ev) => p.edit([cmd.set(ctx.id, `${base}/on`, ev.target.checked)], "switch effect")} /> on</label>

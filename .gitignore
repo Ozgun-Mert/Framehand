@@ -5,6 +5,8 @@
 # Node / web UI
 node_modules/
 dist/
+dist-pretend/
+/app/screens/
 
 # Editors and OS
 .idea/

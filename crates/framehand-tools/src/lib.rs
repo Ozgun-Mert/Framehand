@@ -554,18 +554,17 @@ impl Workspace {
             }
             "checkpoint_restore" => {
                 let video = s(args, "video")?;
-                let mut tl = self.project.load_checkpoint(video, s(args, "id")?)?;
+                let tl = self.project.load_checkpoint(video, s(args, "id")?)?;
                 let now = self.timeline(video)?;
-                let before = self.project.checkpoint(&now, "before restore")?;
-                let rev = now.rev + 1;
-                tl.rev = rev;
-                for t in &mut tl.tracks {
-                    for it in &mut t.items {
-                        it.set_rev(rev);
-                    }
-                }
+                let before = self.project.checkpoint_now(&now, "before restore")?;
+                let author = self.author.clone();
+                let ed = self.editor(video)?;
+                ed.replace(tl, "restore", author);
+                let tl = ed.timeline().clone();
+                let history = ed.history(HISTORY_KEEP);
+                let rev = tl.rev;
                 self.project.save_timeline(&tl)?;
-                self.editors.remove(video);
+                self.project.save_history(video, &history)?;
                 Ok(Output::text(format!(
                     "restored {} (now rev {rev}); the previous state is {}. Use timeline_summary to see it.",
                     s(args, "id")?,

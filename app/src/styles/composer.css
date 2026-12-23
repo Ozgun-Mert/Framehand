@@ -1,0 +1,17 @@
+.composer { background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-l); padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 8px; }
+.composer:focus-within { border-color: #ffffff47; }
+.composer.over { border-color: var(--accent); background: var(--accent-soft); }
+.composer textarea { width: 100%; resize: none; border: 0; background: none; padding: 3px 6px; line-height: 1.5; max-height: 260px; }
+.composer textarea::placeholder { color: var(--muted); }
+.composer-bar { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.composer-bar .chip { margin-left: 4px; }
+.composer-bar .model { flex: 0 1 auto; font-size: 13px; }
+.composer-bar .model span { overflow: hidden; text-overflow: ellipsis; }
+button.send { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent); flex: none; margin-left: 4px; }
+button.send:hover:not(:disabled) { background: #f0854f; }
+button.send:disabled { background: #ffffff24; color: var(--bg); opacity: 1; }
+button.send.stop { background: var(--text); color: var(--bg); }
+button.icon.live { color: #fff; background: var(--bad-fill); }
+.under { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.under .quiet { font-size: 13px; max-width: 260px; color: var(--muted); }
+.under > .muted { flex-basis: 100%; padding: 0 8px; }

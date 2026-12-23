@@ -73,16 +73,16 @@ export default function Timeline(p: Props) {
     c.style.height = `${height}px`;
     const g = c.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = "#17171a";
+    g.fillStyle = "#191816";
     g.fillRect(0, 0, width, height);
     // Ruler.
-    g.fillStyle = "#1f1f23";
+    g.fillStyle = "#23221f";
     g.fillRect(0, 0, width, RULER);
     const secPx = fps * p.zoom;
     const step = [0.04, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find((s) => s * secPx >= 70) ?? 600;
     g.font = "11px system-ui, sans-serif";
-    g.fillStyle = "#8e8c88";
-    g.strokeStyle = "#2e2e33";
+    g.fillStyle = "#9c988f";
+    g.strokeStyle = "#35332f";
     for (let s = Math.floor(fOf(0) / fps / step) * step; s * fps <= fOf(width); s += step) {
       const x = Math.round(xOf(s * fps)) + 0.5;
       g.beginPath(); g.moveTo(x, RULER - 8); g.lineTo(x, height); g.stroke();
@@ -91,8 +91,8 @@ export default function Timeline(p: Props) {
     // Tracks.
     list.forEach((track, r) => {
       const y = RULER + r * ROW;
-      g.fillStyle = r % 2 ? "#1a1a1d" : "#19191c";
-      if (track.id === p.selectedTrack) g.fillStyle = "#202027";
+      g.fillStyle = r % 2 ? "#1f1e1c" : "#1d1c1a";
+      if (track.id === p.selectedTrack) g.fillStyle = "#2a2926";
       g.fillRect(0, y, width, ROW);
       for (const pl of placed(track)) {
         const it = pl.item;

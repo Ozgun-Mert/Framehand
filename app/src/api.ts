@@ -7,20 +7,40 @@ export type CliName = "claude" | "codex";
 export interface Settings { projects_dir: string; hardware: string; playback_proxies: boolean; higgsfield_mode: "" | "off" | "ask" | "auto" }
 
 /** A Higgsfield call waiting for the user's OK (M7). */
-export interface ApprovalAsk { id: number; video: string; server: string; tool: string; input: unknown }
+export interface ApprovalAsk { id: number; project: string; video: string; server: string; tool: string; input: unknown }
+/** Sound without a license on record that an agent wants to use (M9). */
+export interface LicenseAsk { media: string; name: string; video: string }
 export interface CliInfo { cli: CliName; label: string; path: string | null; version: string | null }
-export interface ProjectEntry { path: string; name: string; videos: number; format: string }
-export interface VideoEntry { id: string; name: string; duration: number; rev: number }
+
+export interface ModelInfo {
+  cli: CliName; id: string; name: string; description: string; more: boolean; default: boolean;
+  efforts: string[]; default_effort: string | null;
+}
+export interface CliModels { cli: CliName; label: string; installed: boolean; models: ModelInfo[] }
+/** A pick in the model menu; null is the CLI's own default. */
+export interface Choice { cli: CliName; model: string | null; effort: string | null }
+
+export interface VideoRef { project: string; video: string }
+export interface SidebarVideo { id: string; name: string; touched: number; pinned: boolean; unseen: boolean }
+export interface SidebarProject {
+  path: string; name: string; pinned: boolean; open: boolean; missing: boolean;
+  aspect: Aspect; fps: number; videos: SidebarVideo[];
+}
+export type Aspect = "landscape" | "vertical" | "square";
+export interface FolderPick { path: string; name: string; is_project: boolean }
+
 export interface Overview {
-  name: string; path: string; format: string; videos: VideoEntry[];
-  memory: string; auto_approve: boolean; media: number;
+  name: string; path: string; format: string; memory: string; auto_approve: boolean; media: number;
 }
 export interface VideoState {
   id: string; name: string; rev: number; frames: number; fps: number;
   width: number; height: number; summary: string;
 }
-export interface Checkpoint { id: string; label: string; rev: number; created_at: number }
-export interface Proposal { id: string; reason?: string; by?: string; change?: unknown; [k: string]: unknown }
+export interface Proposal {
+  id: string; reason?: string; by?: string; status?: unknown;
+  change?: { kind: string; id?: string; value: unknown };
+}
+export interface Attachment { media: string; name: string; kind: string }
 
 export type AgentEvent =
   | { kind: "started"; session_id: string | null; model: string | null; tools: string[] }
@@ -30,12 +50,23 @@ export type AgentEvent =
   | { kind: "approval_requested"; what: string; approved: boolean }
   | { kind: "generated"; media: string; path: string }
   | { kind: "checkpoint"; id: string; label: string }
+  | { kind: "notice"; text: string }
+  | { kind: "stopped" }
   | { kind: "turn_done"; usage: unknown }
   | { kind: "error"; message: string };
 
+/** One line of a video's chat log. */
 export interface ChatEntry {
-  at: number; role: "user" | "agent"; text?: string; cli?: CliName;
-  model?: string | null; deep_check?: boolean; event?: AgentEvent;
+  at: number; role: "user" | "agent" | "note"; text?: string; cli?: CliName;
+  model?: string | null; effort?: string | null; deep_check?: boolean; event?: AgentEvent;
+  /** Your message: the checkpoint from right before it, and files you added. */
+  before?: string; files?: Attachment[];
+  /** A note: the message the video was put back to before. */
+  restored?: string;
+}
+
+export interface SendMessage {
+  cli: CliName; model: string | null; effort: string | null; text: string; deep_check: boolean; files: Attachment[];
 }
 
 export const api = {
@@ -45,37 +76,59 @@ export const api = {
   setPlaybackProxies: (on: boolean) => invoke<Settings>("set_playback_proxies", { on }),
   setHiggsfieldMode: (mode: string) => invoke<Settings>("set_higgsfield_mode", { mode }),
   answerApproval: (id: number, allow: boolean) => invoke<void>("answer_approval", { id, allow }),
-  voiceToText: (project: string, audio: string, ext: string) => invoke<string>("voice_to_text", { project, audio, ext }),
+  voiceToText: (audio: string, ext: string) => invoke<string>("voice_to_text", { audio, ext }),
   hardwareFound: () => invoke<string[]>("hardware_found"),
   setProjectsDir: (dir: string) => invoke<Settings>("set_projects_dir", { dir }),
   clis: () => invoke<CliInfo[]>("clis"),
-  models: (cli: CliName) => invoke<string[]>("models", { cliName: cli }),
-  projects: () => invoke<ProjectEntry[]>("projects"),
-  createProject: (name: string, aspect: string, fps: number) =>
-    invoke<string>("create_project", { name, aspect, fps }),
+  /** The menu as last known; a fresh one follows as `models-changed`. */
+  models: () => invoke<CliModels[]>("models"),
+  choice: (project: string, video: string) => invoke<Choice | null>("choice", { project, video }),
+  setChoice: (project: string | null, video: string | null, choice: Choice) =>
+    invoke<void>("set_choice", { project, video, choice }),
+  sidebar: () => invoke<SidebarProject[]>("sidebar"),
+  running: () => invoke<VideoRef[]>("running"),
+  pickFolder: (folder: string) => invoke<FolderPick>("pick_folder", { folder }),
+  addFolder: (folder: string) => invoke<string>("add_folder", { folder }),
+  newVideo: (folder: string, message: string, aspect: Aspect, fps: number) =>
+    invoke<VideoRef>("new_video", { folder, message, aspect, fps }),
+  renameVideo: (project: string, video: string, name: string) => invoke<void>("rename_video", { project, video, name }),
+  deleteVideo: (project: string, video: string) => invoke<void>("delete_video", { project, video }),
+  renameProject: (project: string, name: string) => invoke<void>("rename_project", { project, name }),
+  removeProject: (project: string) => invoke<void>("remove_project", { project }),
+  pinProject: (project: string, on: boolean) => invoke<void>("pin_project", { project, on }),
+  pinVideo: (project: string, video: string, on: boolean) => invoke<void>("pin_video", { project, video, on }),
+  openProject: (project: string, open: boolean) => invoke<void>("open_project", { project, open }),
+  seen: (project: string, video: string) => invoke<void>("seen", { project, video }),
+  folderOf: (project: string, video?: string) => invoke<string>("folder_of", { project, video }),
+  attach: (project: string, files: string[]) => invoke<Attachment[]>("attach", { project, files }),
+  keepPasted: (name: string, data: string) => invoke<string>("keep_pasted", { name, data }),
+  licenseAsks: (project: string) => invoke<LicenseAsk[]>("license_asks", { project }),
+  licenseAnswer: (project: string, media: string, license: string | null) =>
+    invoke<void>("license_answer", { project, media, license }),
+  restoreBefore: (project: string, video: string, checkpoint: string, message: string) =>
+    invoke<void>("restore_before", { project, video, checkpoint, message }),
   overview: (project: string) => invoke<Overview>("overview", { project }),
-  createVideo: (project: string, name: string, aspect?: string) =>
-    invoke<string>("create_video", { project, name, aspect }),
   videoState: (project: string, video: string) => invoke<VideoState>("video_state", { project, video }),
   preview: (project: string, video: string, frame: number, width: number) =>
     invoke<string>("preview", { project, video, frame, width }),
   chatHistory: (project: string, video: string) => invoke<ChatEntry[]>("chat_history", { project, video }),
-  checkpoints: (project: string, video: string) => invoke<Checkpoint[]>("checkpoints", { project, video }),
   history: (project: string, video: string, action: "undo" | "redo" | "restore", id?: string) =>
     invoke<string>("history", { project, video, action, id }),
   setAutoApprove: (project: string, on: boolean) => invoke<void>("set_auto_approve", { project, on }),
   proposals: (project: string) => invoke<Proposal[]>("proposals", { project }),
   decideProposal: (project: string, id: string, accept: boolean) =>
     invoke<string>("decide_proposal", { project, id, accept }),
-  chatSend: (project: string, video: string, cli: CliName, model: string | null, message: string, deepCheck: boolean) =>
-    invoke<void>("chat_send", { project, video, cliName: cli, model, message, deepCheck }),
+  chatSend: (project: string, video: string, message: SendMessage) =>
+    invoke<void>("chat_send", { project, video, message }),
   chatStop: (project: string, video: string) => invoke<void>("chat_stop", { project, video }),
   timeline: (project: string, video: string) => invoke<Timeline>("timeline", { project, video }),
   edit: (project: string, video: string, commands: Command[], label?: string, expect?: Record<string, number>) =>
     invoke<string>("edit", { project, video, commands, label, expect }),
   tool: (project: string, name: string, args: Record<string, unknown>) =>
     invoke<string>("tool_call", { project, name, args }),
-  media: (project: string) => invoke<MediaRecord[]>("media", { project }),
+  media: (project: string) => invoke<{ files: MediaRecord[]; more: boolean }>("media", { project }),
+  /** One file with its details, read now if nobody did before. */
+  mediaDetails: (project: string, media: string) => invoke<MediaRecord>("media_details", { project, media }),
   mediaFrame: (project: string, media: string, secs: number, width: number) =>
     invoke<string>("media_frame", { project, media, secs, width }),
   mediaPeaks: (project: string, media: string, buckets: number) =>
@@ -118,7 +171,9 @@ export type Command = Record<string, unknown> & { op: string };
 export interface MediaRecord {
   id: string; name: string; kind: "video" | "audio" | "image" | "svg"; license?: string | null; tags: string[];
   info: { duration_secs?: number; width?: number; height?: number; fps?: string; sample_rate?: number };
-  proxy?: string | null;
+  proxy?: string | null; path: string; in_folder?: boolean;
+  /** 0: found in the project's folder, details not read yet. */
+  imported_at: number;
 }
 export interface Scopes { histogram: { r: number[]; g: number[]; b: number[]; luma: number[] }; waveform: string; vectorscope: string }
 export interface ExportPreset { id: string; label: string; preset: string; short_side: number | null; shape: string | null }
@@ -136,13 +191,20 @@ function bytes(v: unknown): ArrayBuffer {
   throw new Error("unexpected binary result");
 }
 
-export function onAgentEvent(f: (video: string, e: AgentEvent) => void): Promise<UnlistenFn> {
-  return listen<{ video: string; event: AgentEvent }>("agent-event", (m) => f(m.payload.video, m.payload.event));
+export function onAgentEvent(f: (at: VideoRef, e: AgentEvent) => void): Promise<UnlistenFn> {
+  return listen<VideoRef & { event: AgentEvent }>("agent-event", (m) => f(m.payload, m.payload.event));
 }
 
-export function onAgentDone(f: (video: string, error: string | null) => void): Promise<UnlistenFn> {
-  return listen<{ video: string; error: string | null }>("agent-done", (m) => f(m.payload.video, m.payload.error));
+export function onAgentDone(f: (at: VideoRef, error: string | null) => void): Promise<UnlistenFn> {
+  return listen<VideoRef & { error: string | null }>("agent-done", (m) => f(m.payload, m.payload.error));
 }
+
+export function onModelsChanged(f: (m: CliModels[]) => void): Promise<UnlistenFn> {
+  return listen<CliModels[]>("models-changed", (m) => f(m.payload));
+}
+
+/** One key for a video across projects. */
+export const videoKey = (v: VideoRef) => `${v.project}|${v.video}`;
 
 export function errText(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);

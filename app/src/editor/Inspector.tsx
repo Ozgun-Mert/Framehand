@@ -45,7 +45,7 @@ export default function Inspector(p: Props) {
     return (
       <div className="inspector">
         <h3>Track {t.name}</h3>
-        <p className="muted small">{t.kind} track {t.id}{t.locked ? ", locked" : ""}</p>
+        <p className="muted small">{t.kind === "video" ? "Video" : "Audio"} track{t.locked ? ", locked" : ""}</p>
         <label className="field">
           <span>Name</span>
           <input defaultValue={t.name} key={t.id + t.name}
@@ -64,7 +64,7 @@ export default function Inspector(p: Props) {
   return (
     <div className="inspector">
       <h3>{itemLabel(item, (m) => p.media.get(m)?.name ?? m)}</h3>
-      <p className="muted small">{item.type} {id} · {timecode(pl.start, fps)} to {timecode(pl.end, fps)} · {pl.end - pl.start} frames{track.locked ? " · track locked" : ""}</p>
+      <p className="muted small">{timecode(pl.start, fps)} to {timecode(pl.end, fps)} · {pl.end - pl.start} frames{track.locked ? " · track locked" : ""}</p>
       <div className="row">
         <button disabled={!inside} title="Cut at the playhead (S)" onClick={() => p.edit([cmd.split(id, p.playhead)], `split ${id}`)}>Split</button>
         <button title="Delete, leave a gap (Delete)" onClick={() => p.edit([cmd.del(id)], `delete ${id}`)}>Delete</button>

@@ -251,3 +251,22 @@ fn an_agents_title_gives_way_to_the_users() {
     assert!(r.contains("kept \"My teaser\""), "{r}");
     assert_eq!(now(), "My teaser");
 }
+
+/// The chat's list of plain words for steps (app/src/chat/steps.json) has
+/// every tool, so a new tool can't leak its name into the chat (M9 3.4).
+#[test]
+fn the_chat_has_words_for_every_tool() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src/chat/steps.json");
+    let words: std::collections::BTreeMap<String, String> =
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    let tools: Vec<&str> = framehand_tools::specs::all()
+        .iter()
+        .map(|s| s.name)
+        .collect();
+    for t in &tools {
+        assert!(words.contains_key(*t), "add {t} to app/src/chat/steps.json");
+    }
+    for w in words.keys() {
+        assert!(tools.contains(&w.as_str()), "{w} is no tool any more");
+    }
+}

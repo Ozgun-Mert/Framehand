@@ -1077,22 +1077,18 @@ impl Backend {
         let rec = self.with_ws(project, |w| w.media(media).map_err(err))?;
         let p = Project::open(project).map_err(err)?;
         let path = p.media_path(&rec);
-        let (Some(w), Some(h)) = (rec.info.width, rec.info.height) else {
+        if rec.info.width.is_none() {
             return Err("this media has no picture".into());
-        };
-        let width = width.clamp(16, 1920);
-        let height = ((width as u64 * h as u64 / w.max(1) as u64) as u32).max(2);
+        }
         let sc = framehand_media::Sidecar::locate().map_err(err)?;
-        let img = if rec.kind == framehand_core::media::MediaKind::Video {
-            let rate = rec.info.fps.unwrap_or(Rational::fps(30));
-            let index = rate.secs_to_frames(secs.max(0.0));
-            framehand_media::decode_frame(&sc, &path, index, rate, (width, height)).map_err(err)?
-        } else {
-            framehand_media::decode_image(&sc, &path, (width, height)).map_err(err)?
-        };
+        // The last frame starts a little before the end.
+        let last = (rec.info.duration_secs.unwrap_or(0.0) - 0.1).max(0.0);
+        let jpg =
+            framehand_media::picture(&sc, &path, secs.clamp(0.0, last), width.clamp(16, 1920))
+                .map_err(err)?;
         Ok(format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(framehand_tools::png_bytes(&img))
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(jpg)
         ))
     }
 

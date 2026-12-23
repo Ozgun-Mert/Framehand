@@ -1,0 +1,30 @@
+.new-video { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.new-video .middle { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 720px; margin: 0 auto; padding: 0 20px 14vh; }
+.new-video h1 { text-align: center; font-size: 25px; font-weight: 500; margin-bottom: 22px; }
+.new-video .composer textarea { min-height: 52px; }
+
+.page-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.page { flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 800px; margin: 0 auto; padding: 26px 20px 40px; display: flex; flex-direction: column; gap: 14px; }
+.page h1, .page p { margin: 0; }
+.page .empty { margin: 6vh auto; }
+.facts { margin: 0; border: 1px solid var(--line); border-radius: 12px; }
+.facts > div { display: grid; grid-template-columns: 130px 1fr; gap: 14px; padding: 11px 16px; }
+.facts > div + div { border-top: 1px solid var(--line); }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.settings { display: flex; width: min(860px, 100%); height: min(600px, 100%); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.settings:focus-visible { outline: none; }
+.settings nav { flex: none; width: 208px; padding: 16px 10px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.settings nav h2 { padding: 0 8px; margin-bottom: 10px; }
+.settings-body { position: relative; flex: 1; min-width: 0; overflow: auto; padding: 20px 26px; }
+.settings-body h1 { margin-bottom: 16px; padding-right: 34px; }
+.settings-body .close { position: absolute; top: 16px; right: 16px; }
+.settings-body .block { display: flex; flex-direction: column; gap: 14px; }
+.settings-body p { margin: 0 0 12px; }
+.settings-body .block p { margin: 0; }
+.settings-body .row input:not([type]) { flex: 1; min-width: 120px; }
+.settings-body .field { font-size: 14px; }
+.settings-body .field select { flex: 1; }
+.clis { list-style: none; padding: 0; margin: 0; }
+.clis li { padding: 11px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

@@ -123,6 +123,9 @@ fn chat_edits_through_the_apps_own_mcp_mode() {
     let log = b.chat_history(&p, &v).unwrap();
     assert_eq!(log.last().unwrap()["role"], "note");
     assert_eq!(log.last().unwrap()["restored"], "Hello app");
+    // Undo brings back what the restore replaced.
+    b.history(&p, &v, "undo", None).unwrap();
+    assert!(b.video_state(&p, &v).unwrap().summary.contains("Hello app"));
 }
 
 fn png(at: &Path) {
@@ -287,6 +290,10 @@ fn files_added_to_a_message() {
         .as_str()
         .unwrap()
         .starts_with("media/"));
+    // The bin's small picture, however big the file is.
+    let id = find("in.png")["id"].as_str().unwrap().to_string();
+    let small = b.media_frame(&folder, &id, 0.0, 96).unwrap();
+    assert!(small.starts_with("data:image/jpeg;base64,"));
     let e = b
         .attach(&folder, &[tmp.path().join("notes.txt")])
         .unwrap_err();
@@ -299,7 +306,7 @@ fn files_added_to_a_message() {
     let p = b.keep_pasted("../../image.png", &data).unwrap();
     assert!(p.starts_with(tmp.path().join("config").join("pasted")));
     assert_eq!(
-        b.attach(&folder, &[p.clone()]).unwrap()[0].name,
+        b.attach(&folder, std::slice::from_ref(&p)).unwrap()[0].name,
         "image.png"
     );
     assert!(!p.exists(), "it moved into the project");

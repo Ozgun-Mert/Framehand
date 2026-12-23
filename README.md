@@ -50,6 +50,10 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
   follows the person on screen, platform export presets (YouTube, Shorts,
   TikTok, Instagram) with the right size and loudness, and search clips by
   what's said.
+- M9 redesign: the app feels like Claude Code. A sidebar with projects and
+  videos, a quiet chat whose steps fold into one line, one model and effort
+  menu read from the CLIs, conversations that go on after Stop or a restart,
+  and any folder on your PC as a project.
 
 `docs/TRY-IT.md` shows what to run, including on Windows.
 
