@@ -12,6 +12,7 @@ mod encode;
 mod probe;
 mod sidecar;
 mod thumbs;
+mod watch;
 
 pub use audio::{
     decode_audio_mono, detect_silences, loudness, mix_audio, normalize_loudness, peaks, AudioPiece,
@@ -22,6 +23,7 @@ pub use encode::{resolve_hardware, working_hardware, Encoder, Hardware, Preset};
 pub use probe::{probe, Probe};
 pub use sidecar::{find_program, Sidecar};
 pub use thumbs::{contact_sheet, make_proxy, picture, stills_to_video, thumbnail};
+pub use watch::{small_frames, still_sheet, Crop, SMALL};
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {

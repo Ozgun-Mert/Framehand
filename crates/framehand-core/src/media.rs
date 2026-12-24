@@ -108,6 +108,10 @@ pub struct MediaRecord {
     /// The web page or address it's from (M10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<WebSource>,
+    /// An agent watched it as an example, so it may be someone else's: the
+    /// user is asked before pieces of it are used (M10).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub watched: bool,
     /// Low-resolution copy for smooth playback, relative to the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<String>,

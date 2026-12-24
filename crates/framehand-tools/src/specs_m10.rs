@@ -82,6 +82,15 @@ pub(crate) fn all() -> Vec<ToolSpec> {
             read_only: false,
         },
         ToolSpec {
+            name: "video_watch",
+            description: "Learn how a video is made: its length, cuts, pace, words, and stills of every shot. Give a video from the project, or a link the user sent (YouTube, Instagram and so on): the user then plays it in a small window while it's watched, which takes as long as the video. Use what you learn for pace, structure and text style; its pictures and words aren't yours to copy.",
+            schema: obj(json!({
+                "media": {"type": "string", "description": "A video in the project's media."},
+                "link": {"type": "string", "description": "A link from the user's message."}
+            }), &[]),
+            read_only: true,
+        },
+        ToolSpec {
             name: "ask_user",
             description: "Ask the user 1 to 4 short questions with answers to pick from; they can always write their own. Use it when the answer changes what you make. Skip it if you have a question tool of your own.",
             schema: obj(json!({

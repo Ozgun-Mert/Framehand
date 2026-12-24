@@ -82,8 +82,23 @@ pub fn contact_sheet(
     base(&vf).or_else(|_| base(&plain))
 }
 
-/// A video from numbered pictures, such as "%05d.jpg" from 0 (M10).
-pub fn stills_to_video(sc: &Sidecar, pattern: &Path, fps: u32, out: &Path) -> MediaResult<()> {
+/// A video from numbered pictures, such as "%05d.jpg" from 0 (M10). With a
+/// size, pictures of different sizes are fitted into it.
+pub fn stills_to_video(
+    sc: &Sidecar,
+    pattern: &Path,
+    fps: u32,
+    size: Option<(u32, u32)>,
+    out: &Path,
+) -> MediaResult<()> {
+    let fit = match size {
+        Some((w, h)) => format!(
+            "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+        ),
+        None => "crop=trunc(iw/2)*2:trunc(ih/2)*2".into(),
+    };
+    // Even sizes, and the colours of the pictures.
+    let vf = format!("{fit},scale=out_color_matrix=bt709:out_range=tv");
     let codec: &[&str] = if sc.has_encoder("libx264") {
         &["-c:v", "libx264", "-preset", "fast", "-crf", "16"]
     } else {
@@ -96,9 +111,8 @@ pub fn stills_to_video(sc: &Sidecar, pattern: &Path, fps: u32, out: &Path) -> Me
         OsStr::new(&fps),
         OsStr::new("-i"),
         pattern.as_os_str(),
-        // Even sizes, and the colours of the pictures.
         OsStr::new("-vf"),
-        OsStr::new("crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv"),
+        OsStr::new(&vf),
         OsStr::new("-colorspace"),
         OsStr::new("bt709"),
         OsStr::new("-color_primaries"),

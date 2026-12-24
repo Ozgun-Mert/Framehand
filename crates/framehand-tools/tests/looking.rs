@@ -298,6 +298,7 @@ const IN_PLAN: &[&str] = &[
     "timeline_get",
     "timeline_summary",
     "validate_run",
+    "video_watch",
     "web_read",
     "web_screenshot",
 ];
@@ -532,6 +533,123 @@ fn downloads_wait_for_a_yes() {
     answer(&asks, |_| json!({"allow": true}));
     call(&mut ws, "web_download", args);
     assert_eq!(web()[1].license.as_deref(), Some("CC BY 4.0"));
+}
+
+/// Three shots of 2, 1 and 3 seconds that each move a little, no sound.
+fn three_shots(sc: &framehand_media::Sidecar, to: &Path) {
+    let shot = |c: &str, d: u32| {
+        format!("color={c}:s=320x180:r=25:d={d},drawbox=x=mod(t*40\\,200):y=60:w=60:h=60:c=gray:t=fill")
+    };
+    let ok = sc
+        .command(&sc.ffmpeg)
+        .args(["-v", "error", "-y"])
+        .args(["-f", "lavfi", "-i", &shot("black", 2)])
+        .args(["-f", "lavfi", "-i", &shot("white", 1)])
+        .args(["-f", "lavfi", "-i", &shot("0x404040", 3)])
+        .args(["-filter_complex", "[0][1][2]concat=n=3:v=1[v]", "-map", "[v]"])
+        .args(["-c:v", "mpeg4", "-q:v", "2"])
+        .arg(to)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+}
+
+#[test]
+fn a_watched_video_is_an_example_until_the_user_says_so() {
+    let Ok(sc) = framehand_media::Sidecar::locate() else {
+        eprintln!("skipped: needs FFmpeg");
+        return;
+    };
+    let p = Place::new();
+    three_shots(&sc, &p.project().join("reel.mp4"));
+    let project = Project::open(&p.project()).unwrap();
+    let video = project.create_video("Ad", None).unwrap().id;
+    let mut ws = p.outside().in_chat(&video, Duration::ZERO);
+    let t = call(&mut ws, "media_import", json!({"path": "reel.mp4"}));
+    let id = t.split_whitespace().find(|w| w.starts_with("med_"));
+    let id = id.unwrap().to_string();
+
+    let o = ws.call("video_watch", &json!({"media": id})).unwrap();
+    assert!(o.text.contains("2 cuts"), "{}", o.text);
+    assert!(
+        o.text.contains("0:06.0, 320x180") && o.text.contains("no sound"),
+        "{}",
+        o.text
+    );
+    assert!(
+        o.text.contains("2 0:02.0 1.0s") && o.text.contains("3 0:03.0 3.0s"),
+        "{}",
+        o.text
+    );
+    assert_eq!(&o.images[0].data[..2], [0xff, 0xd8], "a JPEG");
+
+    // Saying it's licensed is the user's to do, not the agent's.
+    let own = json!({"path": "reel.mp4", "license": "own"});
+    call(&mut ws, "media_import", own);
+    let add = json!({"video": video, "media": id});
+    let e = fails(&mut ws, "clip_add", add.clone());
+    assert!(e.contains("same call again"), "{e}");
+    let asks = Asks::new(&p.config());
+    let card = answer(&asks, |_| json!({"allow": true}));
+    assert_eq!(card["name"], "reel.mp4");
+    call(&mut ws, "clip_add", add.clone());
+    // Once is enough.
+    call(&mut ws, "clip_add", add);
+    assert!(asks.list().is_empty());
+}
+
+#[test]
+fn a_link_is_watched_while_the_user_plays_it() {
+    let Ok(sc) = framehand_media::Sidecar::locate() else {
+        eprintln!("skipped: needs FFmpeg");
+        return;
+    };
+    let p = Place::new();
+    let project = Project::open(&p.project()).unwrap();
+    let video = project.create_video("Ad", None).unwrap().id;
+    let link = "https://x.example/watch?v=1";
+    let says = json!({"at": 1, "role": "user", "text": format!("Make it like {link}")});
+    project.append_chat(&video, &says).unwrap();
+    let mut ws = p
+        .outside()
+        .in_chat(&video, Duration::from_secs(60))
+        .reaching(Reach::Anywhere);
+    // One that only the agent knows isn't opened.
+    let other = json!({"link": "https://x.example/watch?v=2"});
+    let e = fails(&mut ws, "video_watch", other);
+    assert!(e.contains("only links the user sent"), "{e}");
+
+    // What the app does while the user plays it.
+    let (asks, config) = (Asks::new(&p.config()), p.config());
+    let app = std::thread::spawn(move || {
+        for _ in 0..500 {
+            let Some(a) = asks.list().into_iter().next() else {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            };
+            let dir = framehand_tools::watch::place(&config, &a.id);
+            std::fs::create_dir_all(&dir).unwrap();
+            let film = dir.join("film.mp4");
+            three_shots(&sc, &film);
+            let ok = sc
+                .command(&sc.ffmpeg)
+                .args(["-v", "error", "-i"])
+                .arg(&film)
+                .args(["-vf", "fps=5", "-start_number", "0"])
+                .arg(dir.join("%05d.jpg"))
+                .status()
+                .unwrap();
+            assert!(ok.success());
+            std::fs::write(dir.join("sound.wav"), wav()).unwrap();
+            let seen = json!({"allow": true, "seen": a.id, "sound": true});
+            asks.answer(&a.id, &seen).unwrap();
+            return dir;
+        }
+        panic!("nothing was asked");
+    });
+    let t = call(&mut ws, "video_watch", json!({"link": link}));
+    assert!(t.contains("2 cuts") && t.contains("no sound"), "{t}");
+    assert!(!app.join().unwrap().exists(), "what was taken is gone");
 }
 
 /// Nothing Framehand's tools do may write to the user's own files.

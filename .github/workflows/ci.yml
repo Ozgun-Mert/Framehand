@@ -179,6 +179,7 @@ jobs:
         shell: bash
         run: git diff --exit-code -- app/src-tauri/Cargo.lock
       - name: Fake agent CLI for the app's chat test
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           cargo build -p framehand-agents --features test-clis --bin fh-fake-cli
@@ -188,7 +189,8 @@ jobs:
           # Windows programs need a Windows path, not Git Bash's /d/a/...
           command -v cygpath > /dev/null && path=$(cygpath -w "$path")
           echo "FRAMEHAND_TEST_FAKE_CLI=$path" >> "$GITHUB_ENV"
-      - run: cargo test --manifest-path app/src-tauri/Cargo.toml -- --nocapture
+      - run: cargo test --manifest-path app/src-tauri/Cargo.toml --no-fail-fast -- --nocapture
+        if: ${{ !cancelled() }}
         env:
           RUST_BACKTRACE: "1"
       # The bundled voice really speaks.

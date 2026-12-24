@@ -233,6 +233,7 @@ pub(crate) fn unread_record(f: &Found) -> MediaRecord {
         description: None,
         generated: None,
         web: None,
+        watched: false,
         proxy: None,
         imported_at: 0,
     }

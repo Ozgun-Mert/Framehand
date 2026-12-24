@@ -137,7 +137,7 @@ impl Workspace {
                 p.set(0.92, "saving");
                 let host = page::host(&at);
                 let file = dir.join(format!("{}.mp4", host.replace(['.', ':'], "-")));
-                framehand_media::stills_to_video(&sc, &dir.join("%05d.jpg"), FPS, &file)
+                framehand_media::stills_to_video(&sc, &dir.join("%05d.jpg"), FPS, None, &file)
                     .map_err(|e| e.to_string())?;
                 let web = WebSource {
                     address: at,

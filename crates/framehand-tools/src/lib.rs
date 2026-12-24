@@ -27,6 +27,7 @@ mod specs_m10;
 pub mod switches;
 pub mod timearg;
 mod validate;
+pub mod watch;
 
 use framehand_core::commands::{Command, Edge, EditError, PlaceMode};
 use framehand_core::history::{Applied, Author, Editor, Transaction};
@@ -260,6 +261,7 @@ impl Workspace {
         commands: Vec<Command>,
         expect: Vec<(String, u64)>,
     ) -> ToolResult<Applied> {
+        self.check_rights(&commands)?;
         let mut txn = Transaction {
             label: label.into(),
             author: self.author.clone(),
@@ -374,6 +376,7 @@ impl Workspace {
             "web_screenshot" => self.web_screenshot(args),
             "web_clip" => self.web_clip(args),
             "web_download" => self.web_download(args),
+            "video_watch" => self.video_watch(args),
             "ask_user" => self.ask_user(args),
             "video_create" => self.video_create(args),
             "timeline_summary" => {
@@ -823,8 +826,9 @@ impl Workspace {
                 self.project.import(&path, mode, p.kind, p.info)?
             }
         };
-        // Whether the user's own sound may be used is theirs to say.
-        if self.fenced && rec.kind == MediaKind::Audio {
+        // Whether the user's own sound, or a video that was watched as an
+        // example, may be used is theirs to say.
+        if self.fenced && (rec.kind == MediaKind::Audio || rec.watched) {
             license = None;
         }
         let tags: Vec<String> = arg(args, "tags")
@@ -897,6 +901,7 @@ impl Workspace {
         let video = s(args, "video")?;
         let rec = self.media(s(args, "media")?)?;
         let rec = self.need_license(rec, video)?;
+        let rec = self.need_rights(rec)?;
         let tl = self.timeline(video)?;
         let fps = tl.format.fps;
         let mut cmds = vec![];
