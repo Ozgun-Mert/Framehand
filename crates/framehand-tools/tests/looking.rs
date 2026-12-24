@@ -535,10 +535,10 @@ fn downloads_wait_for_a_yes() {
     assert_eq!(web()[1].license.as_deref(), Some("CC BY 4.0"));
 }
 
-/// Three shots of 2, 1 and 3 seconds that each move a little, no sound.
+/// Three shots of 2, 1 and 3 seconds, no sound.
 fn three_shots(sc: &framehand_media::Sidecar, to: &Path) {
     let shot = |c: &str, d: u32| {
-        format!("color={c}:s=320x180:r=25:d={d},drawbox=x=mod(t*40\\,200):y=60:w=60:h=60:c=gray:t=fill")
+        format!("color={c}:s=320x180:r=25:d={d},drawbox=x=100:y=60:w=60:h=60:c=gray:t=fill")
     };
     let ok = sc
         .command(&sc.ffmpeg)
