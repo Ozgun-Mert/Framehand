@@ -57,19 +57,23 @@ fn size(n: u64) -> String {
 }
 
 fn skipped(name: &str) -> String {
-    format!("{name} was skipped: it looks like it holds passwords or keys, and those are never read")
+    format!(
+        "{name} was skipped: it looks like it holds passwords or keys, and those are never read"
+    )
 }
 
 /// Text of a file, or None when it isn't text.
 fn as_text(bytes: &[u8]) -> Option<String> {
     let wide = |le: bool| {
         let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
+            .as_chunks()
+            .0
+            .iter()
             .map(|c| {
                 if le {
-                    u16::from_le_bytes([c[0], c[1]])
+                    u16::from_le_bytes(*c)
                 } else {
-                    u16::from_be_bytes([c[0], c[1]])
+                    u16::from_be_bytes(*c)
                 }
             })
             .collect();

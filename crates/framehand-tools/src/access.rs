@@ -122,7 +122,10 @@ pub fn check_grant(folder: &Path) -> Result<PathBuf, String> {
         .components()
         .any(|c| secret_folder(&c.as_os_str().to_string_lossy()));
     if inside || in_app_data(&real) {
-        return Err("that folder holds sign-ins or other apps' private data, so agents can't read it".into());
+        return Err(
+            "that folder holds sign-ins or other apps' private data, so agents can't read it"
+                .into(),
+        );
     }
     Ok(real)
 }
@@ -217,7 +220,18 @@ fn secret_file(name: &str) -> bool {
     // "passwords.txt" is a list of them; "password_reset.ts" is code.
     let data = matches!(
         ext,
-        "" | "txt" | "md" | "csv" | "json" | "yaml" | "yml" | "toml" | "ini" | "xml" | "docx" | "xlsx" | "pdf"
+        "" | "txt"
+            | "md"
+            | "csv"
+            | "json"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "ini"
+            | "xml"
+            | "docx"
+            | "xlsx"
+            | "pdf"
     );
     data && [
         "password",
@@ -258,8 +272,24 @@ pub fn has_private_key(text: &str) -> bool {
 
 /// Starts of well-known access tokens.
 const TOKENS: &[&str] = &[
-    "sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "glpat-",
-    "xoxb-", "xoxp-", "xapp-", "AKIA", "ASIA", "AIza", "hf_", "npm_", "SG.",
+    "sk-",
+    "sk_live_",
+    "rk_live_",
+    "ghp_",
+    "gho_",
+    "ghs_",
+    "ghu_",
+    "github_pat_",
+    "glpat-",
+    "xoxb-",
+    "xoxp-",
+    "xapp-",
+    "AKIA",
+    "ASIA",
+    "AIza",
+    "hf_",
+    "npm_",
+    "SG.",
 ];
 
 /// The same text with access tokens written in it blanked out.

@@ -199,7 +199,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let asks = Asks::new(d.path());
         let p = Path::new("p");
-        let ask = |key: &str| asks.open(p, "vid_1", "folder", key, json!({"x": 1})).unwrap();
+        let ask = |key: &str| {
+            asks.open(p, "vid_1", "folder", key, json!({"x": 1}))
+                .unwrap()
+        };
         let a = ask("one");
         assert_eq!(ask("one").id, a.id, "asked once");
         assert_ne!(ask("two").id, a.id);

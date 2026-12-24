@@ -388,7 +388,11 @@ pub fn join(base: &str, href: &str) -> Option<String> {
         return Some(format!("{}://{rest}", base.split("://").next()?));
     }
     // "mailto:", "javascript:", "data:".
-    if href.split(['/', '?']).next().is_some_and(|p| p.contains(':')) {
+    if href
+        .split(['/', '?'])
+        .next()
+        .is_some_and(|p| p.contains(':'))
+    {
         return None;
     }
     if href.starts_with('?') {
@@ -517,8 +521,20 @@ mod tests {
     #[test]
     fn broken_pages_dont_break_it() {
         for h in [
-            "<", "<a", "<a href=", "<a href='x", "<!--", "</", "<p", "<é>", "&", "&#xfffffff;",
-            "<script>", "a<b", "<a =>x", "&é;",
+            "<",
+            "<a",
+            "<a href=",
+            "<a href='x",
+            "<!--",
+            "</",
+            "<p",
+            "<é>",
+            "&",
+            "&#xfffffff;",
+            "<script>",
+            "a<b",
+            "<a =>x",
+            "&é;",
         ] {
             read(h, "https://a.b/");
             find_license(h, "https://a.b/");

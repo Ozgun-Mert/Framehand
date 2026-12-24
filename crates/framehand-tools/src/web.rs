@@ -209,9 +209,8 @@ impl Workspace {
     /// Addresses from pages this chat has read, in the app's settings folder.
     fn seen_file(&self) -> Option<PathBuf> {
         let (config, chat) = (self.link.config.as_ref()?, self.link.chat.as_ref()?);
-        let key = framehand_core::folder::id_for(&crate::access::project_key(
-            self.project.folder(),
-        ));
+        let key =
+            framehand_core::folder::id_for(&crate::access::project_key(self.project.folder()));
         Some(config.join("web").join(format!("{key}-{chat}.json")))
     }
 
@@ -240,7 +239,7 @@ impl Workspace {
     }
 
     /// Whether the user wrote this address in the chat.
-    pub(crate) fn from_user(&self, address: &str) -> bool {
+    pub(crate) fn user_wrote(&self, address: &str) -> bool {
         self.chat_texts(|e| e["role"] == "user", "/text")
             .iter()
             .any(|t| mentions(t, address))
@@ -262,7 +261,7 @@ impl Workspace {
     /// Addresses from the user, a search or a page the agent read are fine.
     /// One it made up, with room for other text, asks first.
     pub(crate) fn may_open(&mut self, address: &str) -> ToolResult<()> {
-        if !carries_text(address) || self.seen().contains(&same(address)) || self.from_user(address)
+        if !carries_text(address) || self.seen().contains(&same(address)) || self.user_wrote(address)
         {
             return Ok(());
         }
@@ -346,10 +345,7 @@ impl Workspace {
         if from > 1 {
             return t;
         }
-        for (what, list, most) in [
-            ("links", &page.links, 40),
-            ("pictures", &page.pictures, 20),
-        ] {
+        for (what, list, most) in [("links", &page.links, 40), ("pictures", &page.pictures, 20)] {
             if list.is_empty() {
                 continue;
             }
@@ -382,7 +378,8 @@ impl Workspace {
                     lines.push(format!("{q}\n  {}", a.as_str().unwrap_or_default()));
                 }
                 Ok(Output::text(if lines.is_empty() {
-                    "the user skipped the questions; decide yourself and say what you chose".to_string()
+                    "the user skipped the questions; decide yourself and say what you chose"
+                        .to_string()
                 } else {
                     format!("the user answered:\n{}", lines.join("\n"))
                 }))
@@ -434,7 +431,11 @@ mod tests {
 
     #[test]
     fn made_up_addresses_with_text_are_noticed() {
-        for fine in ["https://a.b", "https://a.b/pricing", "https://docs.a.b/x/y/"] {
+        for fine in [
+            "https://a.b",
+            "https://a.b/pricing",
+            "https://docs.a.b/x/y/",
+        ] {
             assert!(!carries_text(fine), "{fine}");
         }
         for odd in [

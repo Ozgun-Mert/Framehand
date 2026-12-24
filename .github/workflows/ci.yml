@@ -77,6 +77,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
         if: ${{ !cancelled() }}
       - name: Lock file is current
+        if: ${{ !cancelled() }}
         run: git diff --exit-code -- Cargo.lock
       - name: GPU adapter
         run: cargo run -q -p framehand-render --bin fh-render -- info || true
@@ -169,6 +170,7 @@ jobs:
       - run: cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
         if: ${{ !cancelled() }}
       - name: Lock file is current
+        if: ${{ !cancelled() }}
         shell: bash
         run: git diff --exit-code -- app/src-tauri/Cargo.lock
       - name: Fake agent CLI for the app's chat test
