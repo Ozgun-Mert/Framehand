@@ -58,7 +58,7 @@ for (const width of [900, 1280, 1920]) {
     const log = await page.locator("[role=log]").innerText();
     if (/_|\brev\b|\{|checkpoint|started|\$/.test(log)) problems.push(`technical words in the chat: ${log}`);
   });
-  for (const scene of ["new", "start", "empty", "working", "cards", "trouble", "memory", "editor", "plan", "making", "asking"]) shot(scene, width);
+  for (const scene of ["new", "start", "empty", "working", "cards", "trouble", "memory", "editor", "plan", "making", "asking", "downloads"]) shot(scene, width);
   shot("plan", width, "plan-top", async (page) => { await page.evaluate(() => { document.querySelector(".chat-scroll").scrollTop = 0; }); });
   shot("plan", width, "mode-menu", (page) => page.click(".mode"));
   shot("chat", width, "folders", async (page) => { await page.click(".row-item[aria-expanded] >> nth=0", { button: "right" }); await page.click(".menu button:has-text('Folders the agent')"); });

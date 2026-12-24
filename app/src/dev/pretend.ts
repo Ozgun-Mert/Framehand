@@ -180,6 +180,20 @@ export async function pretend() {
       ] } },
     ];
   }
+  if (scene === "downloads") {
+    running = [at];
+    chats.vid_1a2 = [{ at: now, role: "user", text: "Find a photo of a busy desk and calm music", cli: "claude", before: "cp_0001" },
+      ev({ kind: "tool_call", name: "WebSearch", framehand: false, input: {} }), ev({ kind: "tool_result", name: "WebSearch", ok: true, text: "" }), ...did("web_read"), ...did("web_screenshot"),
+      ev({ kind: "tool_call", name: "web_download", framehand: true, input: {} })];
+    const c = document.createElement("canvas");
+    c.width = 480; c.height = 320;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#35506b"; x.fillRect(0, 0, 480, 320); x.fillStyle = "#d9b48a"; x.fillRect(0, 210, 480, 110);
+    asks = [
+      { id: "ask_4", ...at, kind: "download", data: { address: "https://images.example.org/desk.jpg", from: "example.org", name: "Busy desk", kind: "image", size: [2400, 1600], license: null, picture: c.toDataURL("image/jpeg").split(",")[1] } },
+      { id: "ask_5", ...at, kind: "download", data: { address: "https://music.example.org/calm.mp3", from: "music.example.org", name: "Calm morning", kind: "audio", seconds: 143, license: "CC BY 4.0" } },
+    ];
+  }
   if (scene === "cards") licenses = [{ media: "med_3", name: "calm.mp3", video: "vid_1a2" }];
   if (scene === "trouble") {
     chats.vid_1a2 = [

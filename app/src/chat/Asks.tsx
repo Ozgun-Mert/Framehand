@@ -1,6 +1,6 @@
 // What the agent needs from you before it can go on (plan M10): a folder, an
 // address it made up, and its questions.
-import { CircleHelp, FolderOpen, Globe } from "lucide-react";
+import { CircleHelp, Download as DownloadIcon, FolderOpen, Globe } from "lucide-react";
 import { useState } from "react";
 import { Ask, errText, Question } from "../api";
 import { answerAsk } from "../store";
@@ -27,6 +27,26 @@ function AddressCard({ ask }: { ask: Of<"address"> }) {
       actions={[{ label: "Open", main: true, run: () => answerAsk(ask, { allow: true }) }, { label: "Don't open", run: () => answerAsk(ask, { allow: false }) }]}>
       <p className="path">{ask.data.address}</p>
       <p className="muted small">The agent put it together itself. Whatever is written in it goes to that site, so check that nothing private is in there.</p>
+    </Card>
+  );
+}
+
+const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
+const WHAT = { image: "picture", svg: "picture", audio: "sound", video: "video" };
+
+function DownloadCard({ ask }: { ask: Of<"download"> }) {
+  const d = ask.data;
+  const about = [d.name, d.size && d.kind !== "audio" ? `${d.size[0]} × ${d.size[1]}` : "", d.seconds ? clock(d.seconds) : ""].filter(Boolean).join(" · ");
+  return (
+    <Card icon={<DownloadIcon size={16} />} title={`Add this ${WHAT[d.kind]} from the web?`}
+      actions={[{ label: "Allow", main: true, run: () => answerAsk(ask, { allow: true }) }, { label: "No", run: () => answerAsk(ask, { allow: false }) }]}>
+      {d.picture && <img className="offer" src={`data:image/jpeg;base64,${d.picture}`} alt={d.name} />}
+      <p>{about}</p>
+      <dl className="origin">
+        <dt>From</dt><dd title={d.address}>{d.from}</dd>
+        <dt>License</dt><dd className={d.license ? "" : "warn"}>{d.license ?? "Not found"}</dd>
+      </dl>
+      {!d.license && <p className="muted small">Without a license you may not be allowed to publish it. Say yes only if you know you can use it.</p>}
     </Card>
   );
 }
@@ -78,6 +98,7 @@ export default function AskCard({ ask, cli, answered }: { ask: Ask; cli: "claude
   switch (ask.kind) {
     case "folder": return <FolderCard ask={ask} to={cli === "claude" ? "Anthropic" : "OpenAI"} />;
     case "address": return <AddressCard ask={ask} />;
+    case "download": return <DownloadCard ask={ask} />;
     case "questions": return <QuestionsCard ask={ask} answered={answered} />;
   }
 }

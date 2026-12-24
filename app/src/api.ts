@@ -12,11 +12,19 @@ export interface ApprovalAsk { id: number; project: string; video: string; serve
 export interface LicenseAsk { media: string; name: string; video: string }
 /** A question on a card (M10), in Claude Code's own form. */
 export interface Question { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }
+/** A file from the web that waits for your yes. */
+export interface Download {
+  address: string; from: string; name: string; kind: "image" | "audio" | "video" | "svg";
+  seconds?: number | null; size?: [number, number] | null; license?: string | null;
+  /** A small JPEG, in base64. */
+  picture?: string | null;
+}
 /** Something only you can decide while an agent works. */
 export type Ask = { id: string; project: string; video: string } & (
   | { kind: "folder"; data: { folder: string } }
   | { kind: "address"; data: { address: string } }
   | { kind: "questions"; data: { questions: Question[] } }
+  | { kind: "download"; data: Download }
 );
 /** Plan or Make, and the internet, for one video. */
 export interface Switches { plan: boolean; web: boolean }

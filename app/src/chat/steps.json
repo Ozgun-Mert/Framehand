@@ -65,6 +65,7 @@
   "web_read": "web",
   "web_screenshot": "shot",
   "web_clip": "clip",
+  "web_download": "download",
   "ask_user": "ask",
   "plan_write": "plan",
   "plan_scene_done": "scene"
