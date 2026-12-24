@@ -2,6 +2,9 @@
 
 pub mod backend;
 pub mod sidebar;
+pub mod watch;
+#[cfg(windows)]
+mod watch_window;
 
 use backend::{Backend, CliModels, FolderPick, Message, Res, Settings, VideoState};
 use framehand_agents::detect::CliInfo;
@@ -248,6 +251,71 @@ async fn asks(b: B<'_>) -> Res<Vec<framehand_tools::asks::Ask>> {
 #[tauri::command]
 async fn answer_ask(b: B<'_>, id: String, answer: Value) -> Res<()> {
     b.answer_ask(&id, &answer)
+}
+
+/// Open the site's own player for a link the user sent, and watch it.
+#[tauri::command]
+async fn watch_open(app: tauri::AppHandle, b: B<'_>, id: String) -> Res<()> {
+    let link = b.watch_link(&id)?;
+    open_player(app, b.inner().clone(), id, &link)
+}
+
+/// The user is done playing it.
+#[tauri::command]
+async fn watch_done(b: B<'_>, id: String) -> Res<()> {
+    b.watches.end(&id, true);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn open_player(app: tauri::AppHandle, b: Arc<Backend>, id: String, link: &str) -> Res<()> {
+    use tauri::webview::NewWindowResponse;
+    let url: tauri::Url = link
+        .parse()
+        .map_err(|_| "that link can't be opened".to_string())?;
+    let Some(w) = b.watches.begin(&id) else {
+        // Open already: bring it to the front.
+        if let Some(w) = app.get_webview_window(&id) {
+            let _ = w.set_focus();
+        }
+        return Ok(());
+    };
+    // A profile of its own, so its sound can be told apart, and nothing stays.
+    let profile = b.config_dir().join("watch").join(format!("{id}-window"));
+    let made = tauri::WebviewWindowBuilder::new(&app, &id, tauri::WebviewUrl::External(url))
+        .title("Press play. The agent watches along.")
+        .inner_size(1000.0, 680.0)
+        .incognito(true)
+        .data_directory(profile.clone())
+        .on_navigation(|u| matches!(u.scheme(), "https" | "about" | "blob" | "data"))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, _| false)
+        .build();
+    let window = match made {
+        Ok(w) => w,
+        Err(e) => {
+            w.fail("The player's window didn't open.");
+            return Err(e.to_string());
+        }
+    };
+    std::thread::spawn(move || {
+        let mut player = watch_window::Window::new(window.clone());
+        watch::run(&mut player, &w, b.config_dir(), &id);
+        let _ = window.destroy();
+        // Its programs let go of the files a moment later.
+        for _ in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if std::fs::remove_dir_all(&profile).is_ok() || !profile.exists() {
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn open_player(_: tauri::AppHandle, _: Arc<Backend>, _: String, _: &str) -> Res<()> {
+    Err("Links can only be watched on Windows for now. Add the video as a file instead.".into())
 }
 
 #[tauri::command]
@@ -549,6 +617,14 @@ pub fn run() {
             app.manage(backend);
             Ok(())
         })
+        // A player that's still open doesn't keep the app running.
+        .on_window_event(|w, e| {
+            if w.label() == "main" && matches!(e, tauri::WindowEvent::Destroyed) {
+                for other in w.app_handle().webview_windows().into_values() {
+                    let _ = other.destroy();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             app_status,
             settings,
@@ -583,6 +659,8 @@ pub fn run() {
             license_answer,
             asks,
             answer_ask,
+            watch_open,
+            watch_done,
             allowed_folders,
             allow_folder,
             disallow_folder,

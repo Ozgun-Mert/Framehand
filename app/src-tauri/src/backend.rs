@@ -132,6 +132,8 @@ pub struct Backend {
     pub approvals: Arc<Approvals>,
     /// The sidebar and the last picks (M9), in `sidebar.json`.
     remembered: Mutex<Remembered>,
+    /// Videos the user plays for an agent, by their card (M10).
+    pub watches: crate::watch::Watches,
     /// Videos whose agent is working, by key.
     running: Mutex<HashMap<String, VideoRef>>,
 }
@@ -270,8 +272,10 @@ impl Backend {
             });
         // Nothing waits for an answer yet.
         Asks::new(config_dir).clear_all();
+        let _ = std::fs::remove_dir_all(config_dir.join("watch"));
         Self {
             remembered: Mutex::new(Remembered::load(&config_dir.join("sidebar.json"))),
+            watches: Default::default(),
             running: Mutex::new(HashMap::new()),
             config_dir: config_dir.to_path_buf(),
             settings_file,
@@ -975,15 +979,19 @@ impl Backend {
     /// Cards waiting in the chats of videos whose agent is working.
     pub fn asks(&self) -> Vec<Ask> {
         let running = self.running();
-        Asks::new(&self.config_dir)
-            .list()
-            .into_iter()
+        let all = Asks::new(&self.config_dir).list();
+        let ids: Vec<String> = all.iter().map(|a| a.id.clone()).collect();
+        self.watches.keep_only(&ids);
+        all.into_iter()
             .filter_map(|mut a| {
                 let key = project_key(&a.project);
                 let v = running
                     .iter()
                     .find(|v| v.video == a.video && project_key(&v.project) == key)?;
                 a.project = v.project.clone();
+                if let Some(w) = self.watches.status(&a.id) {
+                    a.data["watching"] = w;
+                }
                 Some(a)
             })
             .collect()
@@ -997,6 +1005,13 @@ impl Backend {
         if a.kind == "folder" && answer["allow"] == true {
             let folder = a.data["folder"].as_str().ok_or("no folder in the card")?;
             self.allow_folder(&a.project, Path::new(folder))?;
+        }
+        if a.kind == "watch" {
+            // A yes comes from the window, once there's something to see.
+            if answer["allow"] == true {
+                return Err("open the player first".into());
+            }
+            self.watches.end(id, false);
         }
         asks.answer(id, answer)?;
         // What the user picked is part of the conversation.
@@ -1012,6 +1027,20 @@ impl Backend {
                 .map_err(err)?;
         }
         Ok(())
+    }
+
+    /// The link of a card that waits for the user to play it.
+    pub fn watch_link(&self, id: &str) -> Res<String> {
+        Asks::new(&self.config_dir)
+            .get(id)
+            .filter(|a| a.kind == "watch")
+            .and_then(|a| a.data["link"].as_str().map(String::from))
+            .filter(|l| l.starts_with("https://"))
+            .ok_or_else(|| "that question isn't waiting any more".into())
+    }
+
+    pub fn config_dir(&self) -> &Path {
+        &self.config_dir
     }
 
     /// Folders the agent may read besides the project's own.
