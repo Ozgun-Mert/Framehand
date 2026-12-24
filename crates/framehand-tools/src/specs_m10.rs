@@ -72,6 +72,16 @@ pub(crate) fn all() -> Vec<ToolSpec> {
             read_only: false,
         },
         ToolSpec {
+            name: "web_download",
+            description: "Offer the user a picture, sound or video file from the web. They see it with its source and license and say yes or no; yes puts it in the project's media. Sound needs a license on its page. Not for videos on YouTube, Instagram and the like: use video_watch.",
+            schema: obj(json!({
+                "address": {"type": "string", "description": "The file itself, not the page it's on."},
+                "page": {"type": "string", "description": "The page that offers it and names its license. Give it whenever there is one."},
+                "name": {"type": "string", "description": "A short name for it."}
+            }), &["address"]),
+            read_only: false,
+        },
+        ToolSpec {
             name: "ask_user",
             description: "Ask the user 1 to 4 short questions with answers to pick from; they can always write their own. Use it when the answer changes what you make. Skip it if you have a question tool of your own.",
             schema: obj(json!({

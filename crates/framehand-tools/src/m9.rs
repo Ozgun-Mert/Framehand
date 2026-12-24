@@ -209,7 +209,9 @@ impl Workspace {
         rec: MediaRecord,
         video: &str,
     ) -> ToolResult<MediaRecord> {
-        let theirs = rec.in_folder || !self.ask_wait.is_zero();
+        // What an agent copied from an allowed folder is the user's too.
+        let copied = self.fenced && rec.generated.is_none();
+        let theirs = rec.in_folder || copied || !self.ask_wait.is_zero();
         if !theirs || rec.kind != MediaKind::Audio || !no_license(&rec) {
             return Ok(rec);
         }

@@ -6,6 +6,7 @@ pub mod access;
 pub mod asks;
 pub mod browser;
 mod cards;
+mod download;
 mod files;
 mod m3;
 mod m5;
@@ -372,6 +373,7 @@ impl Workspace {
             "web_read" => self.web_read(args),
             "web_screenshot" => self.web_screenshot(args),
             "web_clip" => self.web_clip(args),
+            "web_download" => self.web_download(args),
             "ask_user" => self.ask_user(args),
             "video_create" => self.video_create(args),
             "timeline_summary" => {
@@ -808,10 +810,6 @@ impl Workspace {
         let mut license = opt_s(args, "license").map(String::from);
         let mut rec = match self.import_in_place(&path)? {
             Some(rec) => {
-                // Whether the user's own sound may be used is theirs to say.
-                if self.fenced && rec.kind == MediaKind::Audio {
-                    license = None;
-                }
                 rec
             }
             None => {
@@ -827,6 +825,10 @@ impl Workspace {
                 self.project.import(&path, mode, p.kind, p.info)?
             }
         };
+        // Whether the user's own sound may be used is theirs to say.
+        if self.fenced && rec.kind == MediaKind::Audio {
+            license = None;
+        }
         let tags: Vec<String> = arg(args, "tags")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default();

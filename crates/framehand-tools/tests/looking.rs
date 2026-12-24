@@ -211,20 +211,23 @@ fn a_slow_answer_is_picked_up_by_the_next_call() {
 }
 
 /// A web server on this PC that answers every request with one page.
-fn serve(kind: &'static str, body: &'static str) -> String {
+fn serve(kind: &'static str, body: impl Into<Vec<u8>>) -> String {
+    let body: Vec<u8> = body.into();
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let at = format!("http://{}", l.local_addr().unwrap());
     std::thread::spawn(move || {
         for mut c in l.incoming().flatten() {
             // Browsers open connections they don't use yet.
+            let body = body.clone();
             std::thread::spawn(move || {
                 let mut buf = [0u8; 4096];
                 let _ = c.read(&mut buf);
                 let _ = write!(
                     c,
-                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
+                let _ = c.write_all(&body);
             });
         }
     });
@@ -431,6 +434,102 @@ fn a_page_made_by_scripts_is_read() {
     let mut ws = p.agent(Duration::ZERO).reaching(Reach::Anywhere);
     let t = call(&mut ws, "web_read", json!({"address": site}));
     assert!(t.contains("Made by a script."), "{t}");
+}
+
+/// A tenth of a second of silence.
+fn wav() -> Vec<u8> {
+    let data = [0u8; 1600];
+    let mut w = b"RIFF".to_vec();
+    w.extend((36 + data.len() as u32).to_le_bytes());
+    w.extend(b"WAVEfmt ");
+    w.extend(16u32.to_le_bytes());
+    for v in [1u16, 1] {
+        w.extend(v.to_le_bytes());
+    }
+    for v in [8000u32, 16000] {
+        w.extend(v.to_le_bytes());
+    }
+    for v in [2u16, 16] {
+        w.extend(v.to_le_bytes());
+    }
+    w.extend(b"data");
+    w.extend((data.len() as u32).to_le_bytes());
+    w.extend(data);
+    w
+}
+
+#[test]
+fn downloads_wait_for_a_yes() {
+    if framehand_media::Sidecar::locate().is_err() {
+        eprintln!("skipped: needs FFmpeg");
+        return;
+    }
+    let p = Place::new();
+    let project = Project::open(&p.project()).unwrap();
+    let asks = Asks::new(&p.config());
+    let pic = framehand_tools::png_bytes(&framehand_media::RgbaImage {
+        width: 64,
+        height: 48,
+        data: vec![200; 64 * 48 * 4],
+    });
+    let pic = format!("{}/desk.png", serve("image/png", pic));
+    let sound = format!("{}/calm.wav", serve("audio/wav", wav()));
+    let page = serve(
+        "text/html",
+        "<a rel=license href='https://creativecommons.org/licenses/by/4.0/'>CC</a>",
+    );
+    let web = || {
+        let m = project.media().unwrap();
+        m.into_iter().filter(|m| m.web.is_some()).collect::<Vec<_>>()
+    };
+
+    // Nobody to ask: nothing is fetched.
+    let mut out = p.outside().reaching(Reach::Anywhere);
+    let e = fails(&mut out, "web_download", json!({"address": pic}));
+    assert!(e.contains("own chat"), "{e}");
+
+    // A picture without a license: the card says so, and a yes is enough. The
+    // answer may come after the call gave up waiting.
+    let mut ws = p.agent(Duration::ZERO).reaching(Reach::Anywhere);
+    let args = json!({"address": pic, "name": "Desk"});
+    let e = fails(&mut ws, "web_download", args.clone());
+    assert!(e.contains("same call again"), "{e}");
+    assert!(web().is_empty(), "nothing before the yes");
+    let card = answer(&asks, |_| json!({"allow": true}));
+    assert_eq!(card["license"], Value::Null);
+    assert_eq!(card["size"], json!([64, 48]));
+    assert!(card["picture"].as_str().unwrap().len() > 100);
+    let t = call(&mut ws, "web_download", args);
+    assert!(t.contains("no license was found"), "{t}");
+    let got = &web()[0];
+    assert_eq!(got.web.as_ref().unwrap().address, pic);
+    assert_eq!((got.name.as_str(), &got.license), ("Desk", &None));
+
+    // Sound without a license isn't even offered.
+    let e = fails(&mut ws, "web_download", json!({"address": sound}));
+    assert!(e.contains("no license was found"), "{e}");
+    assert!(asks.list().is_empty());
+
+    // With one: a no leaves nothing behind, and isn't asked again.
+    let args = json!({"address": sound, "page": page});
+    let _ = fails(&mut ws, "web_download", args.clone());
+    let card = answer(&asks, |_| json!({"allow": false}));
+    assert_eq!(card["license"], "CC BY 4.0");
+    for _ in 0..2 {
+        let e = fails(&mut ws, "web_download", args.clone());
+        assert!(e.contains("doesn't want"), "{e}");
+        assert!(asks.list().is_empty());
+    }
+    let left = p.project().join(".framehand/cache/web");
+    assert_eq!(std::fs::read_dir(left).unwrap().count(), 0);
+    assert_eq!(web().len(), 1);
+
+    // Another chat may offer it again; the license stays with the file.
+    let mut ws = p.agent(Duration::ZERO).reaching(Reach::Anywhere);
+    let _ = fails(&mut ws, "web_download", args.clone());
+    answer(&asks, |_| json!({"allow": true}));
+    call(&mut ws, "web_download", args);
+    assert_eq!(web()[1].license.as_deref(), Some("CC BY 4.0"));
 }
 
 /// Nothing Framehand's tools do may write to the user's own files.
