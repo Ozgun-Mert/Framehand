@@ -1,6 +1,8 @@
 # M10: an agent that can look around, and plan first
 
-> Part of `plan/PLAN.md`. Written 2026-12-24 with the owner. Not built yet.
+> Part of `plan/PLAN.md`. Written 2026-12-24 with the owner. Built on
+> 2026-12-24; section 10 lists what was decided while building and what still
+> has to be tried by hand.
 
 ## 1. Why
 
@@ -177,7 +179,7 @@ somewhere. The plan lowers that risk; it can't remove it.
   so copying a project never carries permissions along.
 - New libraries need a permissive license (RULES 18), checked before adding.
 
-**Rules that change when this is built:** RULES 8 (pre-approved tools) gains
+**Rules that changed with this:** RULES 8 (pre-approved tools) gains
 web search and questions; RULES 1 and 2 get a line that downloads the user
 allowed aren't generation; AGENTS.md's "agents only get Framehand's MCP tools"
 gets the same exceptions.
@@ -200,3 +202,29 @@ decides what to do about links.
 
 Signing in to sites for the agent, filling in forms, changing or deleting your
 files, running commands, a built-in video downloader, and sketches in the plan.
+
+## 10. Decided while building
+
+The owner asked for these to be decided and listed. Each can be changed.
+
+| Topic | Decision |
+|---|---|
+| Web search | Runs without asking while Web is on, like reading pages |
+| Web switch | Can't be changed while the agent works; the button is off until the turn ends |
+| Questions | Wait as long as it takes. "Skip" lets the agent decide. Stop takes them back |
+| Codex | Gets Framehand's own `ask_user` tool instead of its experimental one |
+| Addresses the agent made up | Ask only when there's room for other text in them: a query, encoded or long parts. Agents outside the app are refused those |
+| Agents outside the app | No downloads, links or new folders, because nobody can click a card |
+| Media from allowed folders | Always copied, never linked, so a permission that's taken back stays taken back |
+| Page pictures | Edge or Chrome from the PC, with an empty profile that's deleted. Its only way out is a small gate in Framehand that lets through public https addresses |
+| Page clips | Scroll down only, 1 to 20 seconds, 30 frames a second, no sound |
+| Pictures in Plan | Page pictures are shown to the agent but not saved |
+| Downloads | At most 1 GB. The license comes from the page, never from the agent. Sound without one isn't offered at all |
+| Sound from allowed folders | Asks for its license before its first use, like sound in the project folder. The agent can't fill it in |
+| Watching a link | Only links in your own messages. Ends by itself when the video stops, the site goes to the next one, or after 20 minutes. Windows only |
+| Rights | Asked for any video the agent studied as an example, also your own; the answer stays with the file |
+| Drawings (SVG) | Can no longer name picture files on the PC, only carry pictures inside. This closed a way around the folder permissions |
+
+**Not tried yet:** a real Claude Code or Codex in the app with these tools,
+Codex's web search, and capturing a real YouTube or Instagram player. Checks on
+GitHub use stand-ins for the agents and have no player to watch.

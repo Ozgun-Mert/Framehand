@@ -16,7 +16,9 @@ file gets fixed.
    asks for a Higgsfield login or API key.
 2. Generation is allowed only through the active model's own CLI and plan, or
    through Higgsfield as in rule 1. Results are imported into `media/` with
-   their prompt, model, source and character IDs recorded.
+   their prompt, model, source and character IDs recorded. Pictures of web
+   pages and files from the web that the user allowed one by one (M10) aren't
+   generation; they keep their address, date and license.
 3. Providers are **Anthropic and OpenAI only**. No Google or Gemini driver,
    model or dependency unless the plan's decision in section 11.4 is reopened.
 
@@ -30,7 +32,10 @@ file gets fixed.
 6. Never run Claude Code with `--bare` in plan mode (it ignores the plan login).
 7. Codex goes through the official App Server with `clientInfo.name = "framehand"`.
    Never reuse Codex's OAuth client or tokens.
-8. Pre-approve only Framehand's own MCP tools in each CLI's config.
+8. Pre-approve only Framehand's own MCP tools in each CLI's config, plus the
+   CLI's own web search while the user has Web on, and its way to ask the user
+   questions (M10). Files, pages and everything else go through Framehand's
+   tools, so one fence holds for every agent.
 
 ## Architecture
 
