@@ -188,6 +188,7 @@ mod tests {
             tags: vec![],
             description: None,
             generated: None,
+            web: None,
             proxy: None,
             imported_at: 0,
         };

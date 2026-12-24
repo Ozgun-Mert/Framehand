@@ -815,6 +815,7 @@ impl Project {
                 tags: vec![],
                 description: None,
                 generated: None,
+                web: None,
                 proxy: None,
                 imported_at: now_secs(),
             };

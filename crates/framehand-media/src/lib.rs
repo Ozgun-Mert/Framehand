@@ -21,7 +21,7 @@ pub use decode::{decode_frame, decode_image, FrameReader, RgbaImage};
 pub use encode::{resolve_hardware, working_hardware, Encoder, Hardware, Preset};
 pub use probe::{probe, Probe};
 pub use sidecar::{find_program, Sidecar};
-pub use thumbs::{contact_sheet, make_proxy, picture, thumbnail};
+pub use thumbs::{contact_sheet, make_proxy, picture, stills_to_video, thumbnail};
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {

@@ -48,6 +48,18 @@ impl MediaInfo {
     }
 }
 
+/// Where something from the web came from (M10).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WebSource {
+    /// The page that was pictured, or the file's own address.
+    pub address: String,
+    /// The page a downloaded file was offered on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// Seconds since the Unix epoch.
+    pub at: u64,
+}
+
 /// How a generated item was made (plan P4b), so it's reused, not re-generated.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Generated {
@@ -93,6 +105,9 @@ pub struct MediaRecord {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generated: Option<Generated>,
+    /// The web page or address it's from (M10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<WebSource>,
     /// Low-resolution copy for smooth playback, relative to the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<String>,
