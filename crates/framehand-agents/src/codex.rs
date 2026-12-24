@@ -49,6 +49,12 @@ pub fn args(cfg: &SessionConfig) -> Vec<String> {
         "-c".into(),
         format!("mcp_servers.{MCP_SERVER_NAME}.args=[{list}]"),
     ];
+    // Its own web search follows the video's Web switch (M10).
+    a.push("-c".into());
+    a.push(format!(
+        "web_search={}",
+        toml_lit(if cfg.web { "live" } else { "disabled" })
+    ));
     for r in &cfg.remote {
         a.push("-c".into());
         a.push(format!("mcp_servers.{}.url={}", r.name, toml_lit(&r.url)));
@@ -138,6 +144,8 @@ impl CodexDriver {
             raw_log: None,
             remote: vec![],
             approver: None,
+            web: false,
+            asker: None,
         })?;
         d.turn_timeout = Duration::from_secs(20);
         let r = d.request("model/list", json!({}), &mut |_| {});
@@ -440,7 +448,10 @@ mod tests {
             raw_log: None,
             remote: vec![],
             approver: None,
+            web: false,
+            asker: None,
         });
+        assert!(a.iter().any(|x| x == "web_search='disabled'"));
         assert_eq!(a[0], "app-server");
         assert_eq!(
             a[2],

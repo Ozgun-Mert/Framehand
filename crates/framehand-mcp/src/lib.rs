@@ -15,8 +15,9 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
 pub enum McpServerError {
@@ -33,10 +34,22 @@ pub struct FramehandServer {
     tools: Arc<Vec<Tool>>,
 }
 
-/// The tool list as MCP sees it, built from [`specs::all`].
-pub fn tool_list() -> Vec<Tool> {
+/// A session that is a video's chat in the app, where the user can be asked.
+#[derive(Debug, Clone)]
+pub struct Chat {
+    /// The app's settings folder.
+    pub config: PathBuf,
+    pub video: String,
+    /// How long one call waits for the user to answer a card.
+    pub wait: Duration,
+}
+
+/// The tool list as MCP sees it, built from [`specs::all`]. Without the
+/// internet there are no web tools.
+pub fn tool_list(web: bool) -> Vec<Tool> {
     specs::all()
         .into_iter()
+        .filter(|s| web || !s.name.starts_with("web_"))
         .map(|s| {
             let schema = match s.schema {
                 serde_json::Value::Object(m) => m,
@@ -53,28 +66,34 @@ impl FramehandServer {
     /// session `session` (for undo history and "changed by user" checks). The
     /// session can bring in only files of the project's own folder (M9).
     pub fn open(root: &Path, session: &str) -> Result<Self, McpServerError> {
-        Self::open_waiting(root, session, std::time::Duration::ZERO)
+        let ws = Self::workspace(root, session)?.with_config(framehand_tools::access::config_dir());
+        Ok(Self::serving(ws))
     }
 
-    /// The same, for the app: a call that needs the user's answer waits this
-    /// long for it.
-    pub fn open_waiting(
-        root: &Path,
-        session: &str,
-        wait: std::time::Duration,
-    ) -> Result<Self, McpServerError> {
-        let ws = Workspace::open(
-            root,
-            Author::Agent {
-                session: session.to_string(),
-            },
-        )?
-        .fenced()
-        .with_ask_wait(wait);
-        Ok(Self {
+    /// The same, for a chat in the app: a call that needs the user's answer
+    /// waits for it.
+    pub fn open_chat(root: &Path, session: &str, chat: Chat) -> Result<Self, McpServerError> {
+        let ws = Self::workspace(root, session)?
+            // The agent goes on without sound whose license isn't known.
+            .with_ask_wait(chat.wait.min(Duration::from_secs(45)))
+            .with_config(Some(chat.config))
+            .in_chat(&chat.video, chat.wait);
+        Ok(Self::serving(ws))
+    }
+
+    fn workspace(root: &Path, session: &str) -> Result<Workspace, McpServerError> {
+        let author = Author::Agent {
+            session: session.to_string(),
+        };
+        Ok(Workspace::open(root, author)?.fenced())
+    }
+
+    fn serving(ws: Workspace) -> Self {
+        let web = ws.switches().web;
+        Self {
             ws: Arc::new(Mutex::new(ws)),
-            tools: Arc::new(tool_list()),
-        })
+            tools: Arc::new(tool_list(web)),
+        }
     }
 
     /// Run one tool call and turn the result into MCP content. Tool errors go

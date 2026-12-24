@@ -6,10 +6,13 @@ use crate::sidebar::{self, Choice, Remembered, SidebarProject, SidebarVideo, Vid
 use framehand_agents::detect::{self, CliInfo};
 use framehand_agents::models::{self, ModelInfo};
 use framehand_agents::session::{Attachment, ChatSession, ChatSetup, StopHandle};
-use framehand_agents::{AgentEvent, ApprovalAsk, Approver, Cli};
+use framehand_agents::{AgentEvent, ApprovalAsk, Approver, Asker, Cli};
 use framehand_core::memory::MemoryStore;
 use framehand_core::project::Project;
 use framehand_core::{Author, Format, Rational};
+use framehand_tools::access::{project_key, Access};
+use framehand_tools::asks::{Ask, Asks, Reply};
+use framehand_tools::switches::{SwitchStore, Switches};
 use framehand_tools::Workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -264,6 +267,8 @@ impl Backend {
                 playback_proxies: true,
                 higgsfield_mode: String::new(),
             });
+        // Nothing waits for an answer yet.
+        Asks::new(config_dir).clear_all();
         Self {
             remembered: Mutex::new(Remembered::load(&config_dir.join("sidebar.json"))),
             running: Mutex::new(HashMap::new()),
@@ -570,6 +575,7 @@ impl Backend {
             vec![]
         };
         let ask = settings.higgsfield_mode == "ask";
+        let web = self.switches(project, video).web;
         let mut chats = self.chats.lock().expect("chats");
         if let Some(c) = chats.get(&key) {
             // Never wait here: other videos need the list of chats.
@@ -579,6 +585,7 @@ impl Backend {
                 && s.model == model
                 && s.effort == effort
                 && s.remote == remote
+                && s.web == web
                 && s.approver.is_some() == ask
             {
                 return Ok(c.clone());
@@ -600,6 +607,20 @@ impl Backend {
                 approvals.ask(&chat, &video, a)
             }))
         });
+        let asks = Asks::new(&self.config_dir);
+        let (folder, vid) = (project.to_path_buf(), video.to_string());
+        // The agent's own questions wait for as long as it takes; Stop takes
+        // them back.
+        let asker = Asker(Arc::new(move |questions: &Value| {
+            let data = json!({"questions": questions});
+            let a = asks
+                .open(&folder, &vid, "questions", &questions.to_string(), data)
+                .ok()?;
+            match asks.wait(&a.id, None) {
+                Reply::Answer(v) => Some(v["answers"].clone()),
+                _ => None,
+            }
+        }));
         let session = ChatSession::new(ChatSetup {
             project: project.into(),
             video: video.into(),
@@ -617,6 +638,9 @@ impl Backend {
             ),
             remote,
             approver,
+            config: Some(self.config_dir.clone()),
+            web,
+            asker: Some(asker),
         });
         self.stops
             .lock()
@@ -665,6 +689,8 @@ impl Backend {
             .send_with(&m.text, m.deep_check, &m.files, on_event)
             .map_err(err);
         self.running.lock().expect("running").remove(&key);
+        // Whatever still waited for an answer belonged to this turn.
+        Asks::new(&self.config_dir).clear(project, video);
         self.remember(|r| sidebar::set(&mut r.unseen, me, true));
         result
     }
@@ -853,6 +879,7 @@ impl Backend {
             return Err(format!("couldn't move the video to the Recycle Bin: {e}"));
         }
         self.remember(|r| r.forget_video(project, video));
+        let _ = SwitchStore::new(&self.config_dir).set(project, video, None);
         Ok(())
     }
 
@@ -909,6 +936,61 @@ impl Backend {
             Some(v) => p.video_folder(v).map_err(err),
             None => Ok(p.folder().to_path_buf()),
         }
+    }
+
+    // ---- what the agent may do (M10) ----
+
+    /// Plan or Make and the internet, as the user has them for this video.
+    pub fn switches(&self, project: &Path, video: &str) -> Switches {
+        SwitchStore::new(&self.config_dir).get(project, video)
+    }
+
+    pub fn set_switches(&self, project: &Path, video: &str, s: Switches) -> Res<()> {
+        SwitchStore::new(&self.config_dir).set(project, video, Some(s))
+    }
+
+    /// Cards waiting in the chats of videos whose agent is working.
+    pub fn asks(&self) -> Vec<Ask> {
+        let running = self.running();
+        Asks::new(&self.config_dir)
+            .list()
+            .into_iter()
+            .filter_map(|mut a| {
+                let key = project_key(&a.project);
+                let v = running
+                    .iter()
+                    .find(|v| v.video == a.video && project_key(&v.project) == key)?;
+                a.project = v.project.clone();
+                Some(a)
+            })
+            .collect()
+    }
+
+    /// The user's answer to a card. A folder's permission is written down
+    /// here, by the app, before the agent hears about it.
+    pub fn answer_ask(&self, id: &str, answer: &Value) -> Res<()> {
+        let asks = Asks::new(&self.config_dir);
+        let a = asks
+            .get(id)
+            .ok_or("that question isn't waiting any more")?;
+        if a.kind == "folder" && answer["allow"] == true {
+            let folder = a.data["folder"].as_str().ok_or("no folder in the card")?;
+            self.allow_folder(&a.project, Path::new(folder))?;
+        }
+        asks.answer(id, answer)
+    }
+
+    /// Folders the agent may read besides the project's own.
+    pub fn allowed_folders(&self, project: &Path) -> Vec<PathBuf> {
+        Access::new(&self.config_dir).folders(project)
+    }
+
+    pub fn allow_folder(&self, project: &Path, folder: &Path) -> Res<()> {
+        Access::new(&self.config_dir).allow(project, folder)
+    }
+
+    pub fn disallow_folder(&self, project: &Path, folder: &Path) -> Res<()> {
+        Access::new(&self.config_dir).remove(project, folder)
     }
 
     // ---- files added to a message ----
@@ -1204,5 +1286,6 @@ impl Backend {
         {
             h.stop();
         }
+        Asks::new(&self.config_dir).clear(project, video);
     }
 }

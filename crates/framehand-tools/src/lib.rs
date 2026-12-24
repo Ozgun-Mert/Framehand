@@ -807,7 +807,9 @@ impl Workspace {
             None => {
                 let sc = self.sidecar()?;
                 let p = framehand_media::probe(&sc, &path)?;
-                let mode = if b(args, "link") {
+                // An agent gets a copy: a link would keep reaching into a
+                // folder whose permission can be taken back.
+                let mode = if b(args, "link") && !self.fenced {
                     ImportMode::Link
                 } else {
                     ImportMode::Copy

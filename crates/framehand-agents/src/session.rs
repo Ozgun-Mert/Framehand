@@ -35,6 +35,13 @@ pub struct ChatSetup {
     pub remote: Vec<crate::RemoteMcp>,
     /// Asks the user before a remote tool runs; None = pre-approved.
     pub approver: Option<crate::Approver>,
+    /// The app's settings folder, where the user's folder permissions, the
+    /// chat's switches and the cards waiting for an answer are (M10).
+    pub config: Option<PathBuf>,
+    /// The agent may use the internet.
+    pub web: bool,
+    /// Shows the agent's questions to the user.
+    pub asker: Option<crate::Asker>,
 }
 
 /// The CLI session a video's chat goes on with, in `videos/<id>/session.json`.
@@ -159,6 +166,7 @@ impl ChatSession {
             memory: &memory,
             named: project.named_by(&s.video).is_some(),
             folder: project.is_folder_project(),
+            web: s.web,
         });
         let mut generation = String::new();
         if !s.remote.is_empty() {
@@ -183,6 +191,21 @@ impl ChatSession {
         mcp_args.push(absolute(&s.project).to_string_lossy().into_owned());
         mcp_args.push("--session".into());
         mcp_args.push(format!("{}-{}", s.cli.program(), s.video));
+        if let Some(config) = &s.config {
+            // Codex ends a tool call after a minute; Claude Code waits.
+            let wait = if s.cli == Cli::Codex { 45 } else { 600 };
+            for (k, v) in [
+                ("--video", s.video.clone()),
+                (
+                    "--config",
+                    absolute(config).to_string_lossy().into_owned(),
+                ),
+                ("--wait", wait.to_string()),
+            ] {
+                mcp_args.push(k.into());
+                mcp_args.push(v);
+            }
+        }
         let cfg = SessionConfig {
             bin: s.bin.clone(),
             workdir: project.agent_dir(&s.video),
@@ -195,6 +218,8 @@ impl ChatSession {
             raw_log: s.raw_log.clone(),
             remote: s.remote.clone(),
             approver: s.approver.clone(),
+            web: s.web,
+            asker: s.asker.clone(),
         };
         Ok((cfg, changing))
     }

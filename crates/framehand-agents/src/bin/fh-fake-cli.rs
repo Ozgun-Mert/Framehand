@@ -162,13 +162,22 @@ fn ask(
     tool: &str,
     input: Value,
 ) -> bool {
+    asking(lines, tool, input)["behavior"] == "allow"
+}
+
+/// The same, with the whole answer.
+fn asking(
+    lines: &mut impl Iterator<Item = std::io::Result<String>>,
+    tool: &str,
+    input: Value,
+) -> Value {
     out(
         json!({"type":"control_request","request_id":format!("req-{tool}"),"request":{"subtype":"can_use_tool","tool_name":tool,"input":input,"permission_suggestions":[]}}),
     );
     let reply: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap_or(Value::Null);
     assert_eq!(reply["type"], "control_response");
     assert_eq!(reply["response"]["request_id"], format!("req-{tool}"));
-    reply["response"]["response"]["behavior"] == "allow"
+    reply["response"]["response"].clone()
 }
 
 fn claude(args: &[String]) {
@@ -182,7 +191,7 @@ fn claude(args: &[String]) {
             .map(|i| args[i + 1].clone())
     };
     // `Framehand` asks for the models without starting a session.
-    if arg("--disallowedTools").is_none() {
+    if arg("--tools").is_none() {
         let line = std::io::stdin().lock().lines().next().unwrap().unwrap();
         let v: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(v["request"]["subtype"], "initialize");
@@ -201,9 +210,9 @@ fn claude(args: &[String]) {
         return;
     }
     // The real CLI would otherwise let the agent run commands or read files.
-    let off = arg("--disallowedTools").expect("--disallowedTools");
-    for t in ["Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"] {
-        assert!(off.split(',').any(|x| x == t), "{t} must be disallowed");
+    let own = arg("--tools").unwrap();
+    for t in own.split(',').filter(|t| !t.is_empty()) {
+        assert!(["WebSearch", "AskUserQuestion"].contains(&t), "{t} is on");
     }
     let cfg: Value =
         serde_json::from_slice(&std::fs::read(arg("--mcp-config").expect("--mcp-config")).unwrap())
@@ -266,6 +275,26 @@ fn claude(args: &[String]) {
             !ask(&mut lines, "Bash", json!({"command": "ls"})),
             "Bash must be refused"
         );
+        if prompt.contains("ask me") {
+            // A question with Claude Code's own tool.
+            let questions = json!([{"question": "How long?", "header": "Length", "multiSelect": false,
+                "options": [{"label": "15 s", "description": ""}, {"label": "30 s", "description": ""}]}]);
+            let a = asking(
+                &mut lines,
+                "AskUserQuestion",
+                json!({"questions": questions}),
+            );
+            let picked = a["updatedInput"]["answers"]["How long?"]
+                .as_str()
+                .unwrap_or("nothing");
+            let text = format!("You picked {picked}.");
+            out(json!({"type":"assistant","message":{"content":[{"type":"text","text":text}]}}));
+        }
+        if let Some(folder) = prompt.split("look at ").nth(1) {
+            let (ok, text) = mcp.tool("files_list", json!({"folder": folder.trim()}));
+            let text = format!("{ok}: {text}");
+            out(json!({"type":"assistant","message":{"content":[{"type":"text","text":text}]}}));
+        }
         if prompt.contains("generate") {
             // A tool of the remote generation server: allowed only if it is
             // turned on and the user says yes.
