@@ -145,7 +145,10 @@ struct Sound {
 
 impl Sound {
     fn start(process: u32, to: &Path) -> Self {
-        let (stop, heard) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let (stop, heard) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicU64::new(0)),
+        );
         let since = Instant::now();
         let thread = {
             let (stop, heard, to) = (stop.clone(), Arc::clone(&heard), to.to_path_buf());
