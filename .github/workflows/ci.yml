@@ -80,10 +80,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: git diff --exit-code -- Cargo.lock
       - name: GPU adapter
+        if: ${{ !cancelled() }}
         run: cargo run -q -p framehand-render --bin fh-render -- info || true
       # Speech-to-text test: a known recording and the small whisper model,
       # downloaded by Framehand itself as on first use.
       - name: Speech sample
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           curl -fsSL -o "$RUNNER_TEMP/jfk.wav" \
@@ -92,12 +94,15 @@ jobs:
           echo "FRAMEHAND_WHISPER_MODEL=ggml-tiny.bin" >> "$GITHUB_ENV"
           echo "FRAMEHAND_MODELS_DIR=$RUNNER_TEMP/models" >> "$GITHUB_ENV"
       - run: cargo test --workspace -- --nocapture
+        if: ${{ !cancelled() }}
         env:
           RUST_BACKTRACE: "1"
       # Agent drivers against fake Claude Code and Codex programs (never the
       # real ones, which would spend a plan).
       - run: cargo clippy -p framehand-agents --features test-clis --all-targets -- -D warnings
+        if: ${{ !cancelled() }}
       - run: cargo test -p framehand-agents --features test-clis -- --nocapture
+        if: ${{ !cancelled() }}
 
   app:
     name: App (${{ matrix.os }})
