@@ -32,6 +32,8 @@ const WORDS: Record<Kind, [done: string, now: string]> = {
   web: ["opened a page", "Opening a page"],
   search: ["searched the web", "Searching the web"],
   ask: ["asked you", "Waiting for your answer"],
+  plan: ["wrote a plan", "Writing the plan"],
+  scene: ["finished a scene", "Finishing a scene"],
   generated: ["made media", "Making media"],
   other: ["did one more step", "Doing one more step"],
 };
@@ -49,6 +51,8 @@ export type Block =
   | { type: "text"; text: string; usage?: unknown; last?: boolean }
   | { type: "steps"; steps: Step[] }
   | { type: "quiet"; text: string }
+  | { type: "answers"; list: [question: string, answer: string][] }
+  | { type: "plan"; version: number }
   | { type: "error"; text: string };
 
 export function kindOf(tool: string): Kind {
@@ -56,7 +60,7 @@ export function kindOf(tool: string): Kind {
 }
 
 /** Steps that say how many: "read 4 files". */
-const COUNTED: Partial<Record<Kind, [verb: string, thing: string]>> = { read: ["read", "file"], web: ["opened", "page"] };
+const COUNTED: Partial<Record<Kind, [verb: string, thing: string]>> = { read: ["read", "file"], web: ["opened", "page"], scene: ["finished", "scene"] };
 
 const many = (n: number, one: string, more = one + "s") => (n === 1 ? `1 ${one}` : `${n} ${more}`);
 
@@ -170,6 +174,10 @@ export function blocks(entries: ChatEntry[]): Block[] {
       out.push({ type: "user", entry: e });
       continue;
     }
+    if (e.role === "answer") {
+      out.push({ type: "answers", list: Object.entries(e.answers ?? {}) });
+      continue;
+    }
     if (e.role === "note") {
       if (e.restored) out.push({ type: "quiet", text: `You put the video back to before “${e.restored}”` });
       continue;
@@ -193,6 +201,8 @@ export function blocks(entries: ChatEntry[]): Block[] {
         if (step) {
           step.state = ev.ok ? "ok" : "failed";
           step.answer = ev.text ?? "";
+          const saved = step.kind === "plan" && ev.ok ? /\bplan (\d+)/.exec(ev.text ?? "") : null;
+          if (saved) out.push({ type: "plan", version: Number(saved[1]) });
         }
         break;
       }
@@ -239,6 +249,11 @@ export function usageLine(u: unknown): string | null {
   if (written !== undefined) parts.push(`${written.toLocaleString("en")} written`);
   if (typeof cost === "number") parts.push(`$${cost.toFixed(2)}`);
   return parts.length ? parts.join(" · ") : null;
+}
+
+/** Whether an event can change the storyboard. */
+export function plans(e: AgentEvent): boolean {
+  return e.kind === "tool_result" && (e.name === "plan_write" || e.name === "plan_scene_done");
 }
 
 /** Whether an event can change what the sidebar shows. */

@@ -47,3 +47,37 @@
 .ask-card pre { width: 100%; max-height: 200px; overflow: auto; padding: 8px 10px; background: var(--side); border-radius: var(--r-s); }
 
 .to-end { position: absolute; left: 50%; top: -42px; transform: translateX(-50%); width: 32px; height: 32px; padding: 0; border-radius: 50%; border-color: var(--line-strong); box-shadow: var(--shadow); }
+
+.path { font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.ask-card.questions { gap: 14px; align-items: stretch; }
+.questions fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.questions legend { display: flex; gap: 8px; padding: 0; margin-bottom: 9px; font-weight: 600; overflow-wrap: anywhere; }
+.questions legend svg { color: var(--accent); flex: none; margin-top: 2px; }
+.options { display: flex; flex-direction: column; gap: 6px; }
+.option { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 1px; height: auto; padding: 8px 12px; text-align: left; white-space: normal; }
+.option small { color: var(--muted); font-size: 12.5px; }
+.option.on { border-color: var(--accent); background: var(--accent-soft); }
+.answers { align-self: flex-end; max-width: 82%; margin: 0; padding: 10px 14px; border-radius: var(--r-l); background: #35332f; display: flex; flex-direction: column; gap: 7px; }
+.answers dt { color: var(--muted); font-size: 13px; }
+.answers dd { margin: 0; overflow-wrap: anywhere; }
+
+.plan-card { padding: 14px 16px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 12px; min-width: 0; }
+.plan-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14.5px; overflow-wrap: anywhere; }
+.plan-card h3 svg { color: var(--accent); flex: none; }
+.plan-card h3 .muted { font-weight: 400; font-variant-numeric: tabular-nums; }
+.plan-card ol { list-style: none; margin: 0 0 12px; padding: 0; }
+.plan-card ol > li { display: flex; gap: 11px; padding: 10px 0; border-top: 1px solid var(--line); }
+.plan-card li > div { min-width: 0; overflow-wrap: anywhere; }
+.plan-card p { margin: 0 0 3px; }
+.plan-card .num { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--on); font-size: 12px; }
+.plan-card .done .num { background: var(--ok); color: var(--bg); }
+.scene-head { display: flex; flex-wrap: wrap; gap: 2px 9px; align-items: baseline; }
+.plan-card .part { color: var(--soft); }
+.plan-card .part .muted { margin-right: 6px; }
+.plan-card .missing { margin: 10px 0 0; padding: 9px 12px; border-radius: var(--r); background: var(--accent-soft); }
+.plan-card .missing ul { margin: 4px 0 0; padding-left: 20px; }
+.plan-card .row { margin-top: 13px; }
+.steps .plan-card { margin-top: 7px; }
+.folders { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.folder-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.folder-row .path { flex: 1; min-width: 0; }

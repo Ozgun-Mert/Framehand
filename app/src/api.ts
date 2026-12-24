@@ -10,6 +10,20 @@ export interface Settings { projects_dir: string; hardware: string; playback_pro
 export interface ApprovalAsk { id: number; project: string; video: string; server: string; tool: string; input: unknown }
 /** Sound without a license on record that an agent wants to use (M9). */
 export interface LicenseAsk { media: string; name: string; video: string }
+/** A question on a card (M10), in Claude Code's own form. */
+export interface Question { question: string; header?: string; multiSelect?: boolean; options: { label: string; description?: string }[] }
+/** Something only you can decide while an agent works. */
+export type Ask = { id: string; project: string; video: string } & (
+  | { kind: "folder"; data: { folder: string } }
+  | { kind: "address"; data: { address: string } }
+  | { kind: "questions"; data: { questions: Question[] } }
+);
+/** Plan or Make, and the internet, for one video. */
+export interface Switches { plan: boolean; web: boolean }
+export interface Scene { start: number; duration: number; title: string; see?: string; text?: string; voice?: string; sound?: string; done: boolean }
+export interface VideoPlan {
+  version: number; fps: string; title: string; scenes: Scene[]; style: string; music: string; missing: string[]; accepted: boolean;
+}
 export interface CliInfo { cli: CliName; label: string; path: string | null; version: string | null }
 
 export interface ModelInfo {
@@ -57,12 +71,14 @@ export type AgentEvent =
 
 /** One line of a video's chat log. */
 export interface ChatEntry {
-  at: number; role: "user" | "agent" | "note"; text?: string; cli?: CliName;
-  model?: string | null; effort?: string | null; deep_check?: boolean; event?: AgentEvent;
+  at: number; role: "user" | "agent" | "note" | "answer"; text?: string; cli?: CliName;
+  model?: string | null; effort?: string | null; deep_check?: boolean; plan?: boolean; event?: AgentEvent;
   /** Your message: the checkpoint from right before it, and files you added. */
   before?: string; files?: Attachment[];
   /** A note: the message the video was put back to before. */
   restored?: string;
+  /** Your answers to the agent's questions. */
+  answers?: Record<string, string>;
 }
 
 export interface SendMessage {
@@ -105,6 +121,16 @@ export const api = {
   licenseAsks: (project: string) => invoke<LicenseAsk[]>("license_asks", { project }),
   licenseAnswer: (project: string, media: string, license: string | null) =>
     invoke<void>("license_answer", { project, media, license }),
+  asks: () => invoke<Ask[]>("asks"),
+  answerAsk: (id: string, answer: unknown) => invoke<void>("answer_ask", { id, answer }),
+  allowedFolders: (project: string) => invoke<string[]>("allowed_folders", { project }),
+  allowFolder: (project: string, folder: string) => invoke<void>("allow_folder", { project, folder }),
+  disallowFolder: (project: string, folder: string) => invoke<void>("disallow_folder", { project, folder }),
+  switches: (project: string, video: string) => invoke<Switches>("switches", { project, video }),
+  setSwitches: (project: string, video: string, switches: Switches) => invoke<void>("set_switches", { project, video, switches }),
+  plans: (project: string, video: string) => invoke<VideoPlan[]>("plans", { project, video }),
+  /** "Make the video": gives back the switches, now in Make. */
+  acceptPlan: (project: string, video: string, version: number) => invoke<Switches>("accept_plan", { project, video, version }),
   restoreBefore: (project: string, video: string, checkpoint: string, message: string) =>
     invoke<void>("restore_before", { project, video, checkpoint, message }),
   overview: (project: string) => invoke<Overview>("overview", { project }),

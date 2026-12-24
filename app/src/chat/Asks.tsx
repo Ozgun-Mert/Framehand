@@ -1,0 +1,83 @@
+// What the agent needs from you before it can go on (plan M10): a folder, an
+// address it made up, and its questions.
+import { CircleHelp, FolderOpen, Globe } from "lucide-react";
+import { useState } from "react";
+import { Ask, errText, Question } from "../api";
+import { answerAsk } from "../store";
+import { Card } from "./Cards";
+
+type Of<K extends Ask["kind"]> = Extract<Ask, { kind: K }>;
+
+function FolderCard({ ask, to }: { ask: Of<"folder">; to: string }) {
+  return (
+    <Card icon={<FolderOpen size={16} />} title="May the agent read everything in this folder?"
+      actions={[
+        { label: "Allow for this project", main: true, run: () => answerAsk(ask, { allow: true }) },
+        { label: "No", run: () => answerAsk(ask, { allow: false }) },
+      ]}>
+      <p className="path">{ask.data.folder}</p>
+      <p className="muted small">What it reads goes to {to}, like your messages. Passwords and keys are skipped, and it can't change anything there.</p>
+    </Card>
+  );
+}
+
+function AddressCard({ ask }: { ask: Of<"address"> }) {
+  return (
+    <Card icon={<Globe size={16} />} title="Open this address?"
+      actions={[{ label: "Open", main: true, run: () => answerAsk(ask, { allow: true }) }, { label: "Don't open", run: () => answerAsk(ask, { allow: false }) }]}>
+      <p className="path">{ask.data.address}</p>
+      <p className="muted small">The agent put it together itself. Whatever is written in it goes to that site, so check that nothing private is in there.</p>
+    </Card>
+  );
+}
+
+function QuestionsCard({ ask, answered }: { ask: Of<"questions">; answered: () => void }) {
+  const list = ask.data.questions;
+  const [picked, setPicked] = useState<string[][]>(() => list.map(() => []));
+  const [own, setOwn] = useState<string[]>(() => list.map(() => ""));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pick = (i: number, q: Question, label: string) => setPicked((all) => all.map((p, n) => (n !== i ? p
+    : p.includes(label) ? p.filter((x) => x !== label) : q.multiSelect ? [...p, label] : [label])));
+  const says = list.map((_, i) => [...picked[i], own[i].trim()].filter(Boolean).join(", "));
+  const send = async (answers: Record<string, string>) => {
+    setBusy(true);
+    setError("");
+    try { await answerAsk(ask, { answers }); answered(); } catch (e) { setError(errText(e)); setBusy(false); }
+  };
+  const ready = says.every(Boolean) && !busy;
+  const go = () => { if (ready) send(Object.fromEntries(list.map((q, i) => [q.question, says[i]]))); };
+  return (
+    <section className="ask-card questions" aria-label="Questions from the agent">
+      {list.map((q, i) => (
+        <fieldset key={i}>
+          <legend>{i === 0 && <CircleHelp size={16} />} {q.question}</legend>
+          <div className="options">
+            {(q.options ?? []).map((o) => (
+              <button key={o.label} className={"option" + (picked[i].includes(o.label) ? " on" : "")} role={q.multiSelect ? "checkbox" : "radio"}
+                aria-checked={picked[i].includes(o.label)} disabled={busy} onClick={() => { pick(i, q, o.label); if (!q.multiSelect) setOwn((x) => x.map((v, n) => (n === i ? "" : v))); }}>
+                <span>{o.label}</span>{o.description && <small>{o.description}</small>}
+              </button>
+            ))}
+            <input value={own[i]} disabled={busy} placeholder="Something else" aria-label={`Your own answer: ${q.question}`}
+              onChange={(e) => { const v = e.target.value; setOwn((x) => x.map((o, n) => (n === i ? v : o))); if (!q.multiSelect && v) setPicked((all) => all.map((p, n) => (n === i ? [] : p))); }}
+              onKeyDown={(e) => { if (e.key === "Enter") go(); }} />
+          </div>
+        </fieldset>
+      ))}
+      {error && <p className="error small">{error}</p>}
+      <div className="row">
+        <button className="primary" disabled={!ready} onClick={go}>{list.length > 1 ? "Send answers" : "Answer"}</button>
+        <button disabled={busy} title="The agent decides itself" onClick={() => send({})}>Skip</button>
+      </div>
+    </section>
+  );
+}
+
+export default function AskCard({ ask, cli, answered }: { ask: Ask; cli: "claude" | "codex"; answered: () => void }) {
+  switch (ask.kind) {
+    case "folder": return <FolderCard ask={ask} to={cli === "claude" ? "Anthropic" : "OpenAI"} />;
+    case "address": return <AddressCard ask={ask} />;
+    case "questions": return <QuestionsCard ask={ask} answered={answered} />;
+  }
+}

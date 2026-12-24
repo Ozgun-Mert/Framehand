@@ -1,7 +1,9 @@
 // The right pane: the video as it is now, with Undo and Redo (plan M9 3.1).
-import { Brain, PanelRight, Redo2, SquarePen, Undo2 } from "lucide-react";
+import { Brain, ClipboardList, PanelRight, Redo2, SquarePen, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errText, VideoState } from "./api";
+import { usePlan } from "./Chat";
+import { PlanCard } from "./chat/Plan";
 import Monitor from "./editor/Monitor";
 
 /** The video's state, followed while it's on screen: agents edit it from
@@ -29,6 +31,11 @@ export default function Preview({ project, video, state, busy, waiting, edit, cl
   const [playing, setPlaying] = useState<0 | 1 | -1>(0);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const { plans, actions } = usePlan(project, video);
+  const plan = plans[plans.length - 1];
+  const [showPlan, setShowPlan] = useState(false);
+  useEffect(() => setShowPlan(false), [project, video]);
+  const reading = showPlan && !!plan;
   const frames = state?.frames ?? 0;
   const seek = useCallback((f: number) => setFrame(Math.max(0, Math.round(f))), []);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(""), 2500); return () => clearTimeout(t); }, [note]);
@@ -45,10 +52,12 @@ export default function Preview({ project, video, state, busy, waiting, edit, cl
     <aside className="preview" aria-label="Preview">
       <div className="topbar">
         <button className="quiet" onClick={edit}><SquarePen size={15} /> Open in editor</button>
+        {plan && <button className={"quiet" + (reading ? " on" : "")} aria-pressed={reading} onClick={() => setShowPlan(!reading)}><ClipboardList size={15} /> Plan</button>}
         <span className="spacer" />
         <button className="icon" title="Hide the preview" aria-label="Hide the preview" onClick={close}><PanelRight size={17} /></button>
       </div>
-      <div className="preview-body">
+      {reading && <div className="preview-body"><PlanCard p={plan} actions={actions} /></div>}
+      <div className="preview-body" hidden={reading}>
         {state && (
           <Monitor simple project={project} video={video} rev={state.rev} frames={frames} fps={state.fps} aspect={state.width / state.height}
             playhead={Math.min(frame, Math.max(0, frames - 1))} setPlayhead={seek} playing={playing} setPlaying={setPlaying} />

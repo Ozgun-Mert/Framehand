@@ -6,7 +6,7 @@ import { ApprovalAsk, errText, Proposal } from "../api";
 import { answerApproval, answerLicense, LicenseWait } from "../store";
 import { askText } from "../ui/Dialog";
 
-function Card({ icon, title, children, actions, details }: { icon: ReactNode; title: string; children?: ReactNode; actions: { label: string; main?: boolean; run: () => Promise<unknown> }[]; details?: unknown }) {
+export function Card({ icon, title, children, actions, details }: { icon: ReactNode; title: string; children?: ReactNode; actions: { label: string; main?: boolean; run: () => Promise<unknown> }[]; details?: unknown }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);

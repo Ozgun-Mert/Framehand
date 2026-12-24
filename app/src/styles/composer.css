@@ -15,3 +15,5 @@ button.icon.live { color: #fff; background: var(--bad-fill); }
 .under { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .under .quiet { font-size: 13px; max-width: 260px; color: var(--muted); }
 .under > .muted { flex-basis: 100%; padding: 0 8px; }
+.composer-bar .mode { font-size: 13px; padding: 0 8px; }
+.composer-bar .mode.on { color: #f2a27c; background: var(--accent-soft); }

@@ -3,7 +3,7 @@
 import { ChevronDown, Folder, FolderPlus, RectangleHorizontal, RectangleVertical, Square } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ReactNode, useEffect, useState } from "react";
-import { api, Aspect, Choice, errText, FolderPick } from "./api";
+import { api, Aspect, Choice, errText, FolderPick, Switches } from "./api";
 import type { Route } from "./App";
 import Composer from "./Composer";
 import { sendMessage } from "./chat/send";
@@ -25,6 +25,7 @@ export default function NewVideo({ project, go, opener }: { project?: string; go
   const [folder, setFolder] = useState<FolderPick | null>(null);
   const [format, setFormat] = useState<{ aspect: Aspect; fps: number } | null>(null);
   const [choice, setChoice] = useState<Choice | null>(null);
+  const [switches, setSwitches] = useState<Switches>({ plan: false, web: true });
   const [error, setError] = useState("");
   const menu = useMenu();
 
@@ -58,12 +59,13 @@ export default function NewVideo({ project, go, opener }: { project?: string; go
       <div className="topbar bare">{opener}</div>
       <div className="middle">
         <h1>What should the video be?</h1>
-        <Composer id="new" autoFocus choice={model} pick={(c) => { setChoice(c); api.setChoice(null, null, c).catch(() => {}); }}
+        <Composer id="new" autoFocus choice={model} pick={(c) => { setChoice(c); api.setChoice(null, null, c).catch(() => {}); }} switches={switches} setSwitches={setSwitches}
           placeholder={path ? "Describe the video" : "Choose a folder below, then describe the video"}
           send={async (d) => {
             if (!path) throw new Error("Choose a folder for the project first.");
             const v = await api.newVideo(path, d.text, aspect, fps);
             setLast(v.project);
+            await api.setSwitches(v.project, v.video, switches);
             await refreshSidebar();
             await sendMessage(v, d, model);
             go({ page: "chat", ...v });

@@ -3,10 +3,10 @@
 // for you (plan M9 3.2).
 import { useSyncExternalStore } from "react";
 import {
-  api, ApprovalAsk, Choice, CliModels, LicenseAsk, onAgentDone, onAgentEvent, onApprovalAsk, onModelsChanged,
-  SidebarProject, videoKey, VideoRef,
+  api, ApprovalAsk, Ask, Choice, CliModels, LicenseAsk, onAgentDone, onAgentEvent, onApprovalAsk, onModelsChanged,
+  SidebarProject, videoKey, VideoPlan, VideoRef,
 } from "./api";
-import { renames } from "./chat/steps";
+import { plans, renames } from "./chat/steps";
 
 export interface LicenseWait extends LicenseAsk { project: string }
 
@@ -17,11 +17,14 @@ interface State {
   models: CliModels[];
   approvals: ApprovalAsk[];
   licenses: LicenseWait[];
+  asks: Ask[];
+  /** Storyboards by video, oldest first. */
+  plans: Record<string, VideoPlan[]>;
   /** The video on screen: it needs no "finished" dot. */
   watching: string | null;
 }
 
-let state: State = { projects: null, running: new Set(), models: [], approvals: [], licenses: [], watching: null };
+let state: State = { projects: null, running: new Set(), models: [], approvals: [], licenses: [], asks: [], plans: {}, watching: null };
 const listeners = new Set<() => void>();
 
 function set(change: Partial<State>) {
@@ -35,6 +38,22 @@ export function useStore<T>(pick: (s: State) => T): T {
 
 export async function refreshSidebar(): Promise<void> {
   try { set({ projects: await api.sidebar() }); } catch { if (!state.projects) set({ projects: [] }); }
+}
+
+async function refreshAsks(): Promise<void> {
+  try {
+    const asks = await api.asks();
+    if (JSON.stringify(asks) !== JSON.stringify(state.asks)) set({ asks });
+  } catch { /* next time */ }
+}
+
+export async function answerAsk(ask: Ask, answer: unknown) {
+  await api.answerAsk(ask.id, answer);
+  set({ asks: state.asks.filter((a) => a.id !== ask.id) });
+}
+
+export async function loadPlans(v: VideoRef): Promise<void> {
+  try { set({ plans: { ...state.plans, [videoKey(v)]: await api.plans(v.project, v.video) } }); } catch { /* no video there */ }
 }
 
 async function refreshLicenses(): Promise<void> {
@@ -58,6 +77,7 @@ export function watch(v: VideoRef | null) {
   if (!v) return;
   api.seen(v.project, v.video).then(refreshSidebar).catch(() => {});
   refreshLicenses();
+  loadPlans(v);
 }
 
 export async function answerApproval(ask: ApprovalAsk, allow: boolean) {
@@ -73,7 +93,7 @@ export async function answerLicense(ask: LicenseWait, license: string | null) {
 /** True while a video waits for the user's answer. */
 export function needsYou(s: State, v: VideoRef): boolean {
   const same = (a: { project: string; video: string }) => a.project === v.project && a.video === v.video;
-  return s.approvals.some(same) || s.licenses.some(same);
+  return s.approvals.some(same) || s.licenses.some(same) || s.asks.some(same);
 }
 
 /** The model to start with where nobody picked one yet. */
@@ -85,11 +105,12 @@ export function firstChoice(models: CliModels[]): Choice {
 /** Listen to the backend; called once when the app starts. */
 export function connect(): () => void {
   const off = [
-    onAgentEvent((_, e) => { if (renames(e)) refreshSidebar(); }),
+    onAgentEvent((v, e) => { if (renames(e)) refreshSidebar(); if (plans(e)) loadPlans(v); }),
     onAgentDone(async (v) => {
       setRunning(v, false);
       // Nothing can wait in a turn that ended.
-      set({ approvals: state.approvals.filter((a) => videoKey(a) !== videoKey(v)) });
+      const others = (a: VideoRef) => videoKey(a) !== videoKey(v);
+      set({ approvals: state.approvals.filter(others), asks: state.asks.filter(others) });
       if (state.watching === videoKey(v) && document.hasFocus()) await api.seen(v.project, v.video).catch(() => {});
       refreshSidebar();
       refreshLicenses();
@@ -101,6 +122,7 @@ export function connect(): () => void {
   api.running().then((list) => set({ running: new Set(list.map(videoKey)) })).catch(() => {});
   refreshSidebar();
   const t = setInterval(() => { if (state.running.size) refreshLicenses(); }, 1500);
+  const t2 = setInterval(() => { if (state.running.size) refreshAsks(); }, 600);
   // Folders can change while you're elsewhere; and coming back to a finished
   // video counts as looking at it.
   const focus = () => {
@@ -109,5 +131,5 @@ export function connect(): () => void {
     else refreshSidebar();
   };
   window.addEventListener("focus", focus);
-  return () => { off.forEach((p) => p.then((f) => f())); clearInterval(t); window.removeEventListener("focus", focus); };
+  return () => { off.forEach((p) => p.then((f) => f())); clearInterval(t); clearInterval(t2); window.removeEventListener("focus", focus); };
 }
