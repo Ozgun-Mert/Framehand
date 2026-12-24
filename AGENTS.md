@@ -12,8 +12,9 @@ a React + TypeScript web UI.
 
 Read these first:
 
-- `plan/PLAN.md`: the full plan, decisions, milestones (M0 to M9) and legal notes.
+- `plan/PLAN.md`: the full plan, decisions, milestones (M0 to M10) and legal notes.
 - `plan/M9-UI.md`: the UI redesign (M9) and the decisions behind it.
+- `plan/M10-AGENT.md`: files, internet and Plan mode for the agent (M10).
 - `RULES.md`: hard rules. Follow them over anything else here.
 
 ## Layout
@@ -55,7 +56,7 @@ packaging/              scripts that fetch the bundled sidecars (FFmpeg, Kokoro,
                         them against checksums.sha256 and stage the installer
 ```
 
-M0 to M9 in the plan are built. New work starts with a plan change.
+M0 to M9 in the plan are built; M10 is next. New work starts with a plan change.
 
 Key ideas in the code:
 

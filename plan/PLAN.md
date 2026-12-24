@@ -26,6 +26,8 @@ A desktop video editor (DaVinci Resolve-style) that is built to be driven by LLM
 | Chats | **Project = series/channel, chat = one video** (own timeline) |
 | Projects | **Any folder on the PC** can be a project (decided 2026-12-23). Media in it is used in place; Framehand's own files go in a `.framehand` subfolder. Older projects in `Documents\Framehand` keep their layout (M9) |
 | Look and feel | **Like Claude Code**: sidebar with projects and videos, a quiet chat, one model menu with version numbers. Dark only, own logo and orange accent (decided 2026-12-23, `plan/M9-UI.md`) |
+| Files and internet | The agent may **read** the project folder and any folder you allow, except secrets, and use the web. Downloads ask first (decided 2026-12-24, `plan/M10-AGENT.md`) |
+| Planning | **Plan** and **Make** modes in the message box. Plan writes a storyboard you approve before anything changes (decided 2026-12-24) |
 | Co-editing | **Live edits + undo**: agent edits the real timeline, each agent step = one undo entry + checkpoint |
 | Self-check | **Both**: rule checks always, plus a per-chat "deep check" toggle that renders frames and lets the model look at them |
 | Editor MVP | Core timeline + text/captions/keyframes + audio tools + color & effects |
@@ -163,6 +165,7 @@ M9 redesigns these screens; `plan/M9-UI.md` has the details and wins where the t
 | **M7** generation | Higgsfield with the user's own subscription: Higgsfield's MCP server (`https://mcp.higgsfield.ai/mcp`) given to Claude Code or Codex only once the user picks a mode in Settings (not chosen or off: agents make videos with Framehand's own tools; ask: each call waits for the user's Allow in the app; auto: calls run without asking), the user signs in once inside the CLI, `generation_import` brings results into `media/` with prompt, model, source and character ids | An agent makes a clip with Higgsfield and edits it into a video |
 | **M8** creator tools | Voice prompts in the chat (whisper), auto vertical 9:16 crop that follows the person, platform export presets (YouTube, TikTok, Instagram: size, length, loudness), search footage by what's said (transcripts) for B-roll | A wide talk clip becomes a captioned vertical short from one spoken request |
 | **M9** UI | The app feels like Claude Code: sidebar, quiet chat, model and effort menu read from the CLIs, chats that continue after Stop or a restart, any folder as a project. Details in `plan/M9-UI.md` | You make and find videos without seeing tool names, forms or ids |
+| **M10** agent that looks around and plans | Reading files in folders you allow, web search and pages, page screenshots and clips, downloads with your OK, watching a video you play, Plan and Make modes with a storyboard. Details in `plan/M10-AGENT.md` | The agent studies a product's folder and site, plans an ad with you, and makes it after you approve |
 
 ## 9. Proposed tech choices (inside Tauri + Rust)
 
