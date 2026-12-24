@@ -4,6 +4,7 @@
 
 pub mod access;
 pub mod asks;
+pub mod browser;
 mod cards;
 mod files;
 mod m3;
@@ -20,6 +21,7 @@ pub use m8::{crop_path, search_transcript, subject_x, transcribe_voice, Hit};
 pub use m9::LicenseAsk;
 pub use web::{is_public, Reach};
 pub mod specs;
+mod shots;
 mod specs_m10;
 pub mod switches;
 pub mod timearg;
@@ -368,6 +370,8 @@ impl Workspace {
             "files_search" => self.files_search(args),
             "files_read" => self.files_read(args),
             "web_read" => self.web_read(args),
+            "web_screenshot" => self.web_screenshot(args),
+            "web_clip" => self.web_clip(args),
             "ask_user" => self.ask_user(args),
             "video_create" => self.video_create(args),
             "timeline_summary" => {

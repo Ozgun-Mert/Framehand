@@ -507,12 +507,14 @@ fn run_mcp(args: &[String]) -> Result<(), String> {
         _ => framehand_mcp::FramehandServer::open(&project, &session),
     }
     .map_err(|e| e.to_string())?;
-    tokio::runtime::Builder::new_multi_thread()
+    let done = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?
         .block_on(server.serve_stdio())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    framehand_tools::browser::close_all();
+    done
 }
 
 /// Start the app, or the MCP server when the first argument is `mcp`.

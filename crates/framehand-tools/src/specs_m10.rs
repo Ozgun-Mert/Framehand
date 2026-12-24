@@ -44,6 +44,34 @@ pub(crate) fn all() -> Vec<ToolSpec> {
             read_only: true,
         },
         ToolSpec {
+            name: "web_screenshot",
+            description: "Take a sharp picture of a public web page, or of one part of it, and save it to the project's media. Shows you the picture. In Plan mode it's only shown.",
+            schema: obj(json!({
+                "address": {"type": "string"},
+                "device": {"type": "string", "enum": ["desktop", "phone"], "description": "Default desktop, 1920 wide; phone is 1080 wide."},
+                "text": {"type": "string", "description": "Only the part of the page with these words, e.g. a heading."},
+                "selector": {"type": "string", "description": "Only the part a CSS selector finds."},
+                "whole_page": {"type": "boolean", "description": "From top to bottom instead of the first screen."},
+                "save": {"type": "boolean", "description": "false: only look (default true)."},
+                "name": {"type": "string"}
+            }), &["address"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "web_clip",
+            description: "Record a smooth scroll down a public web page as a clip in the project's media, without sound.",
+            schema: obj(json!({
+                "address": {"type": "string"},
+                "device": {"type": "string", "enum": ["desktop", "phone"], "description": "Default desktop, 1920x1080; phone is about 1080x2337."},
+                "seconds": {"type": "number", "description": "1 to 20 (default 6)."},
+                "text": {"type": "string", "description": "Scroll to the part with these words."},
+                "selector": {"type": "string", "description": "Scroll to the part a CSS selector finds."},
+                "name": {"type": "string"},
+                "wait": {"type": "boolean", "description": "Wait until it's done instead of giving a job to look up."}
+            }), &["address"]),
+            read_only: false,
+        },
+        ToolSpec {
             name: "ask_user",
             description: "Ask the user 1 to 4 short questions with answers to pick from; they can always write their own. Use it when the answer changes what you make. Skip it if you have a question tool of your own.",
             schema: obj(json!({

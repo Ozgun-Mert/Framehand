@@ -18,6 +18,9 @@ png = "0.17"
 # Text of PDF and Word files (both MIT).
 lopdf = { version = "0.48", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Talks to the PC's own Edge or Chrome for page pictures (MIT or Apache-2.0).
+tungstenite = "0.30"
+base64 = "0.22"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 
 [dev-dependencies]

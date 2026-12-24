@@ -307,7 +307,16 @@ impl Workspace {
             .read_to_end(&mut bytes)
             .map_err(|e| fail(e.to_string()))?;
         let page = if is_page {
-            page::read(&String::from_utf8_lossy(&bytes), &got.address)
+            let html = String::from_utf8_lossy(&bytes);
+            let read = page::read(&html, &got.address);
+            // Some pages are empty until their scripts have run.
+            if read.text.len() < 200 && html.contains("<script") {
+                self.drawn_page(&got.address)
+                    .filter(|p| p.text.len() > read.text.len())
+                    .unwrap_or(read)
+            } else {
+                read
+            }
         } else if kind == "application/pdf" {
             Page {
                 text: crate::files::pdf_text(&bytes).map_err(fail)?,

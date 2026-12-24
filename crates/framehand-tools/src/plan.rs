@@ -154,9 +154,10 @@ anything.\n{}]\n",
 }
 
 /// Whether a tool may run in Plan mode: everything that only looks, and
-/// writing the plan itself.
+/// writing the plan itself. Page pictures are only shown then, not saved.
 pub(crate) fn allowed_in_plan(tool: &str) -> bool {
-    tool == "plan_write" || specs::all().iter().any(|s| s.name == tool && s.read_only)
+    matches!(tool, "plan_write" | "web_screenshot")
+        || specs::all().iter().any(|s| s.name == tool && s.read_only)
 }
 
 impl Workspace {

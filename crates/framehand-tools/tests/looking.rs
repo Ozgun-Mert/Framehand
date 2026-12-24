@@ -216,13 +216,16 @@ fn serve(kind: &'static str, body: &'static str) -> String {
     let at = format!("http://{}", l.local_addr().unwrap());
     std::thread::spawn(move || {
         for mut c in l.incoming().flatten() {
-            let mut buf = [0u8; 4096];
-            let _ = c.read(&mut buf);
-            let _ = write!(
-                c,
-                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
+            // Browsers open connections they don't use yet.
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                let _ = c.read(&mut buf);
+                let _ = write!(
+                    c,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
         }
     });
     at
@@ -293,6 +296,7 @@ const IN_PLAN: &[&str] = &[
     "timeline_summary",
     "validate_run",
     "web_read",
+    "web_screenshot",
 ];
 
 #[test]
@@ -349,6 +353,82 @@ fn nothing_changes_in_plan_mode() {
         json!({"video": video, "scene": 2}),
     );
     assert_eq!(note(false), "", "all made");
+}
+
+/// Whether this PC has what page pictures need; CI has both.
+fn can_picture() -> bool {
+    let ok = framehand_tools::browser::find().is_some()
+        && framehand_media::Sidecar::locate().is_ok();
+    if !ok {
+        eprintln!("skipped: needs Edge or Chrome, and FFmpeg");
+    }
+    ok
+}
+
+const SITE: &str = "<!doctype html><title>FormSynced</title><style>body{margin:0;font:20px sans-serif}
+    section{height:900px;background:#0a2540;color:#fff}#price{height:300px;width:600px;background:#22aa66}
+    .bar{position:fixed;bottom:0;background:red;width:100%;height:200px}</style>
+    <section><h1>Fill forms once</h1></section><div id=price><h2>Prices</h2><p>Free for people</p></div>
+    <section>End</section><div class=bar>We use cookies <button>Accept all</button></div>
+    <script>document.querySelector('h1').textContent += ' and for all'</script>";
+
+#[test]
+fn a_page_becomes_a_picture_and_a_clip() {
+    if !can_picture() {
+        return;
+    }
+    let p = Place::new();
+    let site = serve("text/html", SITE);
+    let project = Project::open(&p.project()).unwrap();
+    let mut ws = p.agent(Duration::ZERO).reaching(Reach::Anywhere);
+
+    let o = ws
+        .call("web_screenshot", &json!({"address": site}))
+        .unwrap();
+    assert!(o.text.contains("1920x1080"), "{}", o.text);
+    assert_eq!(o.images.len(), 1);
+    let media = project.media().unwrap();
+    let shot = media.iter().find(|m| m.web.is_some()).unwrap();
+    assert!(shot.web.as_ref().unwrap().address.starts_with(&site));
+    // The cookie question at the bottom is hidden.
+    let sc = framehand_media::Sidecar::locate().unwrap();
+    let png = p.project().join(".framehand").join(&shot.path);
+    let img = framehand_media::decode_image(&sc, &png, (1920, 1080)).unwrap();
+    let at = ((img.height - 40) * img.width + 40) as usize * 4;
+    let (r, b) = (img.data[at], img.data[at + 2]);
+    assert!(r < 60 && b > 40, "{r} {b}");
+
+    // One part, on a phone, only to look at.
+    let look = json!({"address": site, "text": "free for people", "device": "phone", "save": false});
+    let t = call(&mut ws, "web_screenshot", look);
+    assert!(t.contains("only to look at"), "{t}");
+    let e = fails(
+        &mut ws,
+        "web_screenshot",
+        json!({"address": site, "text": "not there"}),
+    );
+    assert!(e.contains("isn't on the page"), "{e}");
+    assert_eq!(project.media().unwrap().len(), media.len());
+
+    let clip = json!({"address": site, "seconds": 1, "text": "Prices", "wait": true, "name": "Scroll"});
+    let t = call(&mut ws, "web_clip", clip);
+    assert!(t.contains("1920x1080") && t.contains("1.00s"), "{t}");
+}
+
+/// Pages that are empty until their scripts run are read as they're drawn.
+#[test]
+fn a_page_made_by_scripts_is_read() {
+    if !can_picture() {
+        return;
+    }
+    let p = Place::new();
+    let site = serve(
+        "text/html",
+        "<div id=a></div><script>a.innerText = 'Made by a script.'</script>",
+    );
+    let mut ws = p.agent(Duration::ZERO).reaching(Reach::Anywhere);
+    let t = call(&mut ws, "web_read", json!({"address": site}));
+    assert!(t.contains("Made by a script."), "{t}");
 }
 
 /// Nothing Framehand's tools do may write to the user's own files.
