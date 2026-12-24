@@ -116,6 +116,17 @@ pub fn chat_summary(chat: &[Value]) -> String {
         .filter_map(|e| match e["role"].as_str()? {
             "user" => Some(format!("User: {}", cut(e["text"].as_str()?, SUMMARY_LINE))),
             "note" => Some(format!("({})", cut(e["text"].as_str()?, SUMMARY_LINE))),
+            "answer" => {
+                let lines: Vec<String> = e["answers"]
+                    .as_object()?
+                    .iter()
+                    .map(|(q, a)| format!("{q} {}", a.as_str().unwrap_or_default()))
+                    .collect();
+                Some(format!(
+                    "User answered: {}",
+                    cut(&lines.join("; "), SUMMARY_LINE)
+                ))
+            }
             "agent" if e["event"]["kind"] == "text" => Some(format!(
                 "You: {}",
                 cut(e["event"]["text"].as_str()?, SUMMARY_LINE)
@@ -162,10 +173,12 @@ mod tests {
             chat.push(json!({"role": "agent", "event": {"kind": "tool_call", "name": "text_add"}}));
             chat.push(json!({"role": "agent", "event": {"kind": "text", "text": format!("step {i} {}", "x".repeat(900))}}));
         }
+        chat.push(json!({"role": "answer", "answers": {"How long?": "20 s"}}));
         chat.push(json!({"role": "user", "text": "Now in blue"}));
         chat.push(json!({"role": "agent", "event": {"kind": "stopped"}}));
         let s = chat_summary(&chat);
         assert!(s.contains("User: Make a teaser") && s.contains("User: Now in blue"));
+        assert!(s.contains("User answered: How long? 20 s"));
         assert!(s.contains("step 199") && !s.contains("step 3 "));
         assert!(s.contains("stopped you") && !s.contains("text_add"));
         assert!(s.len() < 10_000, "{}", s.len());

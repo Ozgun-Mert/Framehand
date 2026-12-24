@@ -13,6 +13,7 @@ mod m7;
 mod m8;
 mod m9;
 pub mod page;
+pub mod plan;
 mod web;
 pub use m7::check_url;
 pub use m8::{crop_path, search_transcript, subject_x, transcribe_voice, Hit};
@@ -356,7 +357,12 @@ impl Workspace {
     pub fn call(&mut self, name: &str, args: &Value) -> ToolResult<Output> {
         let empty = json!({});
         let args = if args.is_null() { &empty } else { args };
+        if self.switches().plan && !plan::allowed_in_plan(name) {
+            return bad("The user has Plan mode on: look, ask and write the plan (plan_write), but change nothing yet.");
+        }
         match name {
+            "plan_write" => self.plan_write(args),
+            "plan_scene_done" => self.plan_scene_done(args),
             "project_overview" => self.project_overview(),
             "files_list" => self.files_list(args),
             "files_search" => self.files_search(args),

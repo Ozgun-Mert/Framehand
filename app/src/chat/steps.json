@@ -63,5 +63,7 @@
   "files_search": "files",
   "files_read": "read",
   "web_read": "web",
-  "ask_user": "ask"
+  "ask_user": "ask",
+  "plan_write": "plan",
+  "plan_scene_done": "scene"
 }

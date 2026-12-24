@@ -276,6 +276,25 @@ async fn set_switches(b: B<'_>, project: PathBuf, video: String, switches: Switc
 }
 
 #[tauri::command]
+async fn plans(
+    b: B<'_>,
+    project: PathBuf,
+    video: String,
+) -> Res<Vec<framehand_tools::plan::VideoPlan>> {
+    b.plans(&project, &video)
+}
+
+#[tauri::command]
+async fn accept_plan(
+    b: B<'_>,
+    project: PathBuf,
+    video: String,
+    version: u32,
+) -> Res<Switches> {
+    b.accept_plan(&project, &video, version)
+}
+
+#[tauri::command]
 async fn restore_before(
     b: B<'_>,
     project: PathBuf,
@@ -572,6 +591,8 @@ pub fn run() {
             disallow_folder,
             switches,
             set_switches,
+            plans,
+            accept_plan,
             restore_before,
             overview,
             video_state,

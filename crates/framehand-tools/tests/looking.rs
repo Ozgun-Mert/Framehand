@@ -267,6 +267,83 @@ fn pages_are_read_while_the_internet_is_on() {
     assert!(e.contains("public web address"), "{e}");
 }
 
+/// Every tool that may run in Plan mode, by hand: a new tool that isn't here
+/// has to be thought about.
+const IN_PLAN: &[&str] = &[
+    "ask_user",
+    "checkpoint_list",
+    "deep_check_run",
+    "export_presets",
+    "files_list",
+    "files_read",
+    "files_search",
+    "footage_search",
+    "jobs_status",
+    "media_inspect",
+    "media_list",
+    "media_search",
+    "media_transcribe",
+    "memory_get",
+    "plan_write",
+    "project_overview",
+    "render_contact_sheet",
+    "render_frames",
+    "template_list",
+    "timeline_get",
+    "timeline_summary",
+    "validate_run",
+    "web_read",
+];
+
+#[test]
+fn nothing_changes_in_plan_mode() {
+    let p = Place::new();
+    let user = Project::open(&p.project()).unwrap().create_video("Ad", None);
+    let video = user.unwrap().id;
+    let store = SwitchStore::new(&p.config());
+    let set = |plan| {
+        let s = Switches { plan, web: true };
+        store.set(&p.project(), &video, Some(s)).unwrap()
+    };
+    set(true);
+    let mut ws = p.outside().in_chat(&video, Duration::ZERO);
+    for t in framehand_tools::specs::all() {
+        let refused = ws
+            .call(t.name, &json!({}))
+            .is_err_and(|e| e.to_string().contains("Plan mode on"));
+        assert_eq!(!refused, IN_PLAN.contains(&t.name), "{}", t.name);
+    }
+    let scenes = json!([
+        {"duration": "4s", "title": "Hook", "see": "Dark screen", "text": "Still typing?"},
+        {"duration": "2.5s", "title": "End", "see": "The logo"},
+    ]);
+    let write = json!({"video": video, "title": "Teaser", "scenes": scenes, "missing": ["the logo"]});
+    let t = call(&mut ws, "plan_write", write.clone());
+    assert!(t.contains("plan 1") && t.contains("0:06.5"), "{t}");
+    call(&mut ws, "plan_write", write);
+    let project = Project::open(&p.project()).unwrap();
+    let plans = framehand_tools::plan::plans(&project, &video);
+    assert_eq!(plans.len(), 2);
+    let (a, b) = (&plans[1].scenes[0], &plans[1].scenes[1]);
+    assert_eq!((a.start, a.duration, b.start), (0, 100, 100));
+    let note = |plan| framehand_tools::plan::note(&project, &video, plan);
+    assert!(note(true).contains("Plan mode is on") && note(true).contains("Still typing?"));
+    assert_eq!(note(false), "", "not approved");
+
+    // Approved: only the newest one, then scene by scene.
+    assert!(framehand_tools::plan::accept(&project, &video, 1).is_err());
+    let done = json!({"video": video, "scene": 1});
+    set(false);
+    assert!(fails(&mut ws, "plan_scene_done", done.clone()).contains("approved"));
+    framehand_tools::plan::accept(&project, &video, 2).unwrap();
+    assert!(note(false).contains("approved this plan"));
+    let t = call(&mut ws, "plan_scene_done", done);
+    assert!(t.contains("next is scene 2"), "{t}");
+    assert!(note(false).contains("(done)"));
+    call(&mut ws, "plan_scene_done", json!({"video": video, "scene": 2}));
+    assert_eq!(note(false), "", "all made");
+}
+
 /// Nothing Framehand's tools do may write to the user's own files.
 #[test]
 fn looking_changes_nothing() {

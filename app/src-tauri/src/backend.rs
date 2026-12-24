@@ -12,6 +12,7 @@ use framehand_core::project::Project;
 use framehand_core::{Author, Format, Rational};
 use framehand_tools::access::{project_key, Access};
 use framehand_tools::asks::{Ask, Asks, Reply};
+use framehand_tools::plan::{self, VideoPlan};
 use framehand_tools::switches::{SwitchStore, Switches};
 use framehand_tools::Workspace;
 use serde::{Deserialize, Serialize};
@@ -686,7 +687,13 @@ impl Backend {
             .expect("running")
             .insert(key.clone(), me.clone());
         let result = chat
-            .send_with(&m.text, m.deep_check, &m.files, on_event)
+            .send_with(
+                &m.text,
+                m.deep_check,
+                self.switches(project, video).plan,
+                &m.files,
+                on_event,
+            )
             .map_err(err);
         self.running.lock().expect("running").remove(&key);
         // Whatever still waited for an answer belonged to this turn.
@@ -949,6 +956,22 @@ impl Backend {
         SwitchStore::new(&self.config_dir).set(project, video, Some(s))
     }
 
+    /// The video's storyboards, oldest first.
+    pub fn plans(&self, project: &Path, video: &str) -> Res<Vec<VideoPlan>> {
+        Ok(plan::plans(&Project::open(project).map_err(err)?, video))
+    }
+
+    /// "Make the video": the plan is approved and the chat goes to Make.
+    pub fn accept_plan(&self, project: &Path, video: &str, version: u32) -> Res<Switches> {
+        plan::accept(&Project::open(project).map_err(err)?, video, version).map_err(err)?;
+        let s = Switches {
+            plan: false,
+            ..self.switches(project, video)
+        };
+        self.set_switches(project, video, s)?;
+        Ok(s)
+    }
+
     /// Cards waiting in the chats of videos whose agent is working.
     pub fn asks(&self) -> Vec<Ask> {
         let running = self.running();
@@ -970,14 +993,25 @@ impl Backend {
     /// here, by the app, before the agent hears about it.
     pub fn answer_ask(&self, id: &str, answer: &Value) -> Res<()> {
         let asks = Asks::new(&self.config_dir);
-        let a = asks
-            .get(id)
-            .ok_or("that question isn't waiting any more")?;
+        let a = asks.get(id).ok_or("that question isn't waiting any more")?;
         if a.kind == "folder" && answer["allow"] == true {
             let folder = a.data["folder"].as_str().ok_or("no folder in the card")?;
             self.allow_folder(&a.project, Path::new(folder))?;
         }
-        asks.answer(id, answer)
+        asks.answer(id, answer)?;
+        // What the user picked is part of the conversation.
+        let picked = answer["answers"].as_object().filter(|m| !m.is_empty());
+        if let (true, Some(picked)) = (a.kind == "questions", picked) {
+            Project::open(&a.project)
+                .map_err(err)?
+                .append_chat(
+                    &a.video,
+                    &json!({"at": framehand_core::project::now_secs(), "role": "answer",
+                        "answers": picked}),
+                )
+                .map_err(err)?;
+        }
+        Ok(())
     }
 
     /// Folders the agent may read besides the project's own.

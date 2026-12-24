@@ -1,7 +1,7 @@
 //! Tools for looking around: the user's files and the web, planning and
 //! asking (M10).
 
-use crate::specs::{obj, ToolSpec};
+use crate::specs::{obj, video, ToolSpec};
 use serde_json::json;
 
 pub(crate) fn all() -> Vec<ToolSpec> {
@@ -63,6 +63,39 @@ pub(crate) fn all() -> Vec<ToolSpec> {
                 }}
             }), &["questions"]),
             read_only: true,
+        },
+        ToolSpec {
+            name: "plan_write",
+            description: "Save the video's storyboard for the user to approve, or a new version of it. Use it in Plan mode, or when the user asks for a plan. It changes nothing in the video.",
+            schema: obj(json!({
+                "video": video(),
+                "title": {"type": "string", "description": "A few words."},
+                "scenes": {"type": "array", "minItems": 1, "description": "In order, one after another.", "items": {
+                    "type": "object",
+                    "properties": {
+                        "duration": {"description": "How long, e.g. \"4s\" or \"2.5s\"."},
+                        "title": {"type": "string", "description": "A few words, e.g. \"Hook\"."},
+                        "see": {"type": "string", "description": "What the viewer sees, in one or two sentences."},
+                        "text": {"type": "string", "description": "Words on the screen, if any."},
+                        "voice": {"type": "string", "description": "Words that are spoken, if any."},
+                        "sound": {"type": "string", "description": "Sound effects or music here, if any."}
+                    },
+                    "required": ["duration", "title", "see"]
+                }},
+                "style": {"type": "string", "description": "Look and pace, in a sentence."},
+                "music": {"type": "string"},
+                "missing": {"type": "array", "items": {"type": "string"}, "description": "What you still need from the user, e.g. \"the logo as a file\"."}
+            }), &["video", "title", "scenes"]),
+            read_only: false,
+        },
+        ToolSpec {
+            name: "plan_scene_done",
+            description: "While making a video from an approved storyboard: this scene is made. The user sees it checked off.",
+            schema: obj(json!({
+                "video": video(),
+                "scene": {"type": "integer", "description": "Its number, from 1."}
+            }), &["video", "scene"]),
+            read_only: false,
         },
     ]
 }

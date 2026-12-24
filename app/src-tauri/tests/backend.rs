@@ -594,6 +594,10 @@ fn cards_are_answered_in_the_chat() {
     let (said, r) = t.join().unwrap();
     r.unwrap();
     assert!(said.contains("You picked 20 s."), "{said}");
+    let log = b.chat_history(&p, &v).unwrap();
+    assert!(log
+        .iter()
+        .any(|e| e["role"] == "answer" && e["answers"]["How long?"] == "20 s"));
 
     let look = format!("look at {}", other.display());
     let t = send(look.clone());
@@ -601,7 +605,10 @@ fn cards_are_answered_in_the_chat() {
     assert_eq!(a.kind, "folder");
     let (said, r) = t.join().unwrap();
     r.unwrap();
-    assert!(said.contains("true:") && said.contains("README.md"), "{said}");
+    assert!(
+        said.contains("true:") && said.contains("README.md"),
+        "{said}"
+    );
     assert!(!said.contains("KEY=1"), "{said}");
     let allowed = b.allowed_folders(&p);
     assert_eq!(allowed.len(), 1);
@@ -619,7 +626,9 @@ fn cards_are_answered_in_the_chat() {
     b.stop(&p, &v);
     assert_eq!(t.join().unwrap().1.unwrap_err(), "stopped");
     assert!(b.asks().is_empty() && b.allowed_folders(&p).is_empty());
-    assert!(b.allow_folder(&p, tmp.path().ancestors().last().unwrap()).is_err());
+    assert!(b
+        .allow_folder(&p, tmp.path().ancestors().last().unwrap())
+        .is_err());
 
     // Copying a project never carries permissions: they aren't in it.
     b.allow_folder(&p, &other).unwrap();
@@ -627,16 +636,4 @@ fn cards_are_answered_in_the_chat() {
         std::fs::read_to_string(&f).is_ok_and(|t| t.contains("\"folders\"") && t.contains("other"))
     });
     assert!(!inside);
-}
-
-fn walk(d: &Path) -> Vec<PathBuf> {
-    let mut out = vec![];
-    for e in std::fs::read_dir(d).unwrap().flatten() {
-        if e.path().is_dir() {
-            out.extend(walk(&e.path()));
-        } else {
-            out.push(e.path());
-        }
-    }
-    out
 }
