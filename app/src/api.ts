@@ -25,6 +25,9 @@ export type Ask = { id: string; project: string; video: string } & (
   | { kind: "address"; data: { address: string } }
   | { kind: "questions"; data: { questions: Question[] } }
   | { kind: "download"; data: Download }
+  /** A link you play yourself while the agent watches. */
+  | { kind: "watch"; data: { link: string; from: string; watching?: { secs?: number; problem?: string } } }
+  | { kind: "rights"; data: { media: string; name: string } }
 );
 /** Plan or Make, and the internet, for one video. */
 export interface Switches { plan: boolean; web: boolean }
@@ -131,6 +134,8 @@ export const api = {
     invoke<void>("license_answer", { project, media, license }),
   asks: () => invoke<Ask[]>("asks"),
   answerAsk: (id: string, answer: unknown) => invoke<void>("answer_ask", { id, answer }),
+  watchOpen: (id: string) => invoke<void>("watch_open", { id }),
+  watchDone: (id: string) => invoke<void>("watch_done", { id }),
   allowedFolders: (project: string) => invoke<string[]>("allowed_folders", { project }),
   allowFolder: (project: string, folder: string) => invoke<void>("allow_folder", { project, folder }),
   disallowFolder: (project: string, folder: string) => invoke<void>("disallow_folder", { project, folder }),

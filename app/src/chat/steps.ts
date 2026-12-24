@@ -33,6 +33,7 @@ const WORDS: Record<Kind, [done: string, now: string]> = {
   shot: ["took a picture of a page", "Taking a picture of a page"],
   clip: ["recorded a page", "Recording a page"],
   download: ["offered you a file from the web", "Getting a file from the web"],
+  watch: ["watched a video", "Watching a video"],
   search: ["searched the web", "Searching the web"],
   ask: ["asked you", "Waiting for your answer"],
   plan: ["wrote a plan", "Writing the plan"],

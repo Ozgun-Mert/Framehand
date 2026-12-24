@@ -194,6 +194,16 @@ export async function pretend() {
       { id: "ask_5", ...at, kind: "download", data: { address: "https://music.example.org/calm.mp3", from: "music.example.org", name: "Calm morning", kind: "audio", seconds: 143, license: "CC BY 4.0" } },
     ];
   }
+  if (scene === "watching") {
+    running = [at];
+    chats.vid_1a2 = [{ at: now, role: "user", text: "Make it like https://www.youtube.com/watch?v=abc123", cli: "claude", before: "cp_0001" },
+      say("I'll watch it first to see how it's cut."), ev({ kind: "tool_call", name: "video_watch", framehand: true, input: {} })];
+    const link = "https://www.youtube.com/watch?v=abc123", from = "www.youtube.com";
+    asks = [
+      { id: "ask_6", ...at, kind: "watch", data: { link, from } },
+      { id: "ask_7", ...at, kind: "rights", data: { media: "med_2", name: "talk.mp4" } },
+    ];
+  }
   if (scene === "cards") licenses = [{ media: "med_3", name: "calm.mp3", video: "vid_1a2" }];
   if (scene === "trouble") {
     chats.vid_1a2 = [
@@ -261,6 +271,10 @@ export async function pretend() {
         if (said.answers) chats.vid_1a2.push({ at: now, role: "answer", answers: said.answers });
         return null;
       }
+      case "watch_open": case "watch_done":
+        asks = asks.flatMap((x) => (x.id !== (a.id as unknown as string) || x.kind !== "watch" ? [x]
+          : cmd === "watch_open" ? [{ ...x, data: { ...x.data, watching: { secs: 12 } } }] : []));
+        return null;
       case "allowed_folders": return [...folders];
       case "allow_folder": folders.push(a.folder as unknown as string); return null;
       case "disallow_folder": folders = folders.filter((f) => f !== (a.folder as unknown as string)); return null;

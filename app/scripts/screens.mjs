@@ -58,7 +58,7 @@ for (const width of [900, 1280, 1920]) {
     const log = await page.locator("[role=log]").innerText();
     if (/_|\brev\b|\{|checkpoint|started|\$/.test(log)) problems.push(`technical words in the chat: ${log}`);
   });
-  for (const scene of ["new", "start", "empty", "working", "cards", "trouble", "memory", "editor", "plan", "making", "asking", "downloads"]) shot(scene, width);
+  for (const scene of ["new", "start", "empty", "working", "cards", "trouble", "memory", "editor", "plan", "making", "asking", "downloads", "watching"]) shot(scene, width);
   shot("plan", width, "plan-top", async (page) => { await page.evaluate(() => { document.querySelector(".chat-scroll").scrollTop = 0; }); });
   shot("plan", width, "mode-menu", (page) => page.click(".mode"));
   shot("chat", width, "folders", async (page) => { await page.click(".row-item[aria-expanded] >> nth=0", { button: "right" }); await page.click(".menu button:has-text('Folders the agent')"); });
@@ -134,6 +134,10 @@ shot("asking", 1280, "answer", async (page) => {
   await page.waitForSelector(".answers");
   same(await page.locator(".answers dd").allInnerTexts(), ["About 30 seconds", "The real site, Drawn forms"], "answers");
   same(await page.locator(".ask-card").count(), 0, "no card is left");
+});
+shot("watching", 1280, "watch-play", async (page) => {
+  await page.click("button:has-text('Open the player')");
+  await page.waitForSelector("text=Watching, 0:12");
 });
 shot("chat", 900, "narrow-preview", async (page) => {
   same(await page.locator(".preview").count(), 0, "the preview closes by itself on a small window");

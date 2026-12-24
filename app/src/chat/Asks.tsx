@@ -1,8 +1,8 @@
 // What the agent needs from you before it can go on (plan M10): a folder, an
 // address it made up, and its questions.
-import { CircleHelp, Download as DownloadIcon, FolderOpen, Globe } from "lucide-react";
+import { CircleHelp, Download as DownloadIcon, Film, FolderOpen, Globe, Play } from "lucide-react";
 import { useState } from "react";
-import { Ask, errText, Question } from "../api";
+import { api, Ask, errText, Question } from "../api";
 import { answerAsk } from "../store";
 import { Card } from "./Cards";
 
@@ -47,6 +47,33 @@ function DownloadCard({ ask }: { ask: Of<"download"> }) {
         <dt>License</dt><dd className={d.license ? "" : "warn"}>{d.license ?? "Not found"}</dd>
       </dl>
       {!d.license && <p className="muted small">Without a license you may not be allowed to publish it. Say yes only if you know you can use it.</p>}
+    </Card>
+  );
+}
+
+function WatchCard({ ask, to }: { ask: Of<"watch">; to: string }) {
+  const { link, from, watching } = ask.data;
+  const secs = watching && !watching.problem ? watching.secs ?? 0 : null;
+  const no = { label: "Don't watch it", run: () => answerAsk(ask, { allow: false }) };
+  return (
+    <Card icon={<Play size={16} />} title={secs === null ? `Play this video from ${from.replace(/^www\./, "")} for the agent?` : `Watching, ${clock(secs)}`}
+      actions={secs === null
+        ? [{ label: watching ? "Open it again" : "Open the player", main: true, run: () => api.watchOpen(ask.id) }, no]
+        : [{ label: "Done", main: true, run: () => api.watchDone(ask.id) }, { label: "Bring it to the front", run: () => api.watchOpen(ask.id) }, no]}>
+      <p className="path">{link}</p>
+      {watching?.problem && <p className="error small">{watching.problem} If it doesn't work, add the video as a file with "+".</p>}
+      <p className="muted small">{secs === null
+        ? `It opens in a small window. You press play, and Framehand takes small pictures and the sound of that window on this PC. The agent (${to}) gets some stills, the words and the timing; the rest is deleted. It takes as long as the video.`
+        : "Press play in the window and let it run. It ends by itself when the video stops, or press Done."}</p>
+    </Card>
+  );
+}
+
+function RightsCard({ ask }: { ask: Of<"rights"> }) {
+  return (
+    <Card icon={<Film size={16} />} title={`May pieces of “${ask.data.name}” be used in your video?`}
+      actions={[{ label: "Yes, I have the rights", main: true, run: () => answerAsk(ask, { allow: true }) }, { label: "No", run: () => answerAsk(ask, { allow: false }) }]}>
+      <p className="muted small">The agent watched it as an example. If someone else made it, you need their permission. Your answer stays with the file.</p>
     </Card>
   );
 }
@@ -99,6 +126,8 @@ export default function AskCard({ ask, cli, answered }: { ask: Ask; cli: "claude
     case "folder": return <FolderCard ask={ask} to={cli === "claude" ? "Anthropic" : "OpenAI"} />;
     case "address": return <AddressCard ask={ask} />;
     case "download": return <DownloadCard ask={ask} />;
+    case "watch": return <WatchCard ask={ask} to={cli === "claude" ? "Anthropic" : "OpenAI"} />;
+    case "rights": return <RightsCard ask={ask} />;
     case "questions": return <QuestionsCard ask={ask} answered={answered} />;
   }
 }
