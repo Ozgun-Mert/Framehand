@@ -4,7 +4,10 @@
 import type { AgentEvent, ChatEntry } from "../api";
 import TOOLS from "./steps.json";
 
-type Kind = (typeof TOOLS)[keyof typeof TOOLS] | "generated" | "other";
+type Kind = (typeof TOOLS)[keyof typeof TOOLS] | "search" | "generated" | "other";
+
+/** The agent programs' own tools that are on (M10). */
+const OWN: Record<string, Kind> = { WebSearch: "search", AskUserQuestion: "ask" };
 
 /** A finished step, and one that's running. */
 const WORDS: Record<Kind, [done: string, now: string]> = {
@@ -24,6 +27,11 @@ const WORDS: Record<Kind, [done: string, now: string]> = {
   validate: ["checked the video for problems", "Checking the video for problems"],
   memory: ["suggested a memory change", "Suggesting a memory change"],
   export: ["exported the video", "Exporting the video"],
+  files: ["looked through your files", "Looking through your files"],
+  read: ["read a file", "Reading a file"],
+  web: ["opened a page", "Opening a page"],
+  search: ["searched the web", "Searching the web"],
+  ask: ["asked you", "Waiting for your answer"],
   generated: ["made media", "Making media"],
   other: ["did one more step", "Doing one more step"],
 };
@@ -46,6 +54,9 @@ export type Block =
 export function kindOf(tool: string): Kind {
   return (TOOLS as Record<string, Kind>)[tool] ?? "other";
 }
+
+/** Steps that say how many: "read 4 files". */
+const COUNTED: Partial<Record<Kind, [verb: string, thing: string]>> = { read: ["read", "file"], web: ["opened", "page"] };
 
 const many = (n: number, one: string, more = one + "s") => (n === 1 ? `1 ${one}` : `${n} ${more}`);
 
@@ -72,6 +83,8 @@ export function summary(steps: Step[]): string {
       const n = mine.reduce((sum, s) => sum + frames(s), 0);
       return n ? `checked ${many(n, "frame")}` : WORDS.check[0];
     }
+    const counted = COUNTED[k];
+    if (counted && mine.length > 1) return `${counted[0]} ${many(mine.length, counted[1])}`;
     if (k === "other" && mine.length > 1) return `did ${mine.length} more steps`;
     return WORDS[k][0];
   });
@@ -169,7 +182,7 @@ export function blocks(entries: ChatEntry[]): Block[] {
         out.push({ type: "text", text: ev.text });
         break;
       case "tool_call": {
-        const step: Step = { kind: ev.framehand ? kindOf(ev.name) : "other", input: ev.input, state: "running" };
+        const step: Step = { kind: ev.framehand ? kindOf(ev.name) : OWN[ev.name] ?? "other", input: ev.input, state: "running" };
         steps().push(step);
         open.push({ name: ev.name, step });
         break;

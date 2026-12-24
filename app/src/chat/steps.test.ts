@@ -44,6 +44,16 @@ describe("the chat in plain words", () => {
     expect(lines).toContain("did 2 more steps");
   });
 
+  it("says how much was read, and what the agent searched", () => {
+    const log = [
+      call("files_list"), done("files_list"), ...[1, 2, 3, 4].flatMap(() => [call("files_read"), done("files_read")]),
+      call("WebSearch", { query: "form tools" }, false), done("WebSearch"), call("web_read"), done("web_read"), call("web_read"), done("web_read"),
+    ];
+    expect(visible(log)).toEqual(["Looked through your files, read 4 files, searched the web, opened 2 pages"]);
+    expect(visible([call("AskUserQuestion", {}, false)])).toEqual(["Waiting for your answer..."]);
+    expect(visible([call("files_read"), done("files_read")])).toEqual(["Read a file"]);
+  });
+
   it("shows the step that's running", () => {
     const two = { commands: [{ op: "move", id: "a" }, { op: "move", id: "b" }] };
     expect(visible([call("edit", two)])).toEqual(["Moving 2 items..."]);

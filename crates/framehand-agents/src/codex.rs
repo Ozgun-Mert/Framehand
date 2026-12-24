@@ -312,6 +312,19 @@ impl CodexDriver {
                             });
                         }
                     }
+                    // Its own web search (M10), named like Claude Code's.
+                    Some("webSearch") if done => {
+                        out.push(AgentEvent::ToolCall {
+                            name: "WebSearch".into(),
+                            framehand: false,
+                            input: json!({"query": item["query"]}),
+                        });
+                        out.push(AgentEvent::ToolResult {
+                            name: Some("WebSearch".into()),
+                            ok: true,
+                            text: None,
+                        });
+                    }
                     Some("mcpToolCall") => {
                         let server = item["server"].as_str().unwrap_or("?");
                         let tool = item["tool"].as_str().unwrap_or("?");

@@ -75,6 +75,9 @@ jobs:
           key: portable-cpu
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+        if: ${{ !cancelled() }}
+      - name: Lock file is current
+        run: git diff --exit-code -- Cargo.lock
       - name: GPU adapter
         run: cargo run -q -p framehand-render --bin fh-render -- info || true
       # Speech-to-text test: a known recording and the small whisper model,
@@ -164,6 +167,10 @@ jobs:
           echo "FRAMEHAND_KOKORO=$(cygpath -w "$PWD/target/debug/framehand-kokoro.exe")" >> "$GITHUB_ENV"
       - run: cargo fmt --manifest-path app/src-tauri/Cargo.toml -- --check
       - run: cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets -- -D warnings
+        if: ${{ !cancelled() }}
+      - name: Lock file is current
+        shell: bash
+        run: git diff --exit-code -- app/src-tauri/Cargo.lock
       - name: Fake agent CLI for the app's chat test
         shell: bash
         run: |
