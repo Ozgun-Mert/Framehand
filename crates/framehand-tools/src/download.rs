@@ -80,12 +80,7 @@ impl Workspace {
         }
         let ext = m7::extension(&got.address, &got.kind)
             .or_else(|| m7::extension(address, &got.kind))
-            .ok_or_else(|| {
-                fail(format!(
-                    "it isn't a picture, sound or video ({})",
-                    got.kind
-                ))
-            })?;
+            .ok_or_else(|| fail(format!("it isn't a picture, sound or video ({})", got.kind)))?;
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|e| fail(e.to_string()))?;
         let w = Waiting {
@@ -181,7 +176,11 @@ impl Workspace {
         let picture = match found.kind {
             MediaKind::Image | MediaKind::Video => {
                 let at = found.info.duration_secs.unwrap_or(0.0) / 3.0;
-                let at = if found.kind == MediaKind::Video { at } else { 0.0 };
+                let at = if found.kind == MediaKind::Video {
+                    at
+                } else {
+                    0.0
+                };
                 let wide = found.info.width.unwrap_or(480).clamp(16, 480);
                 framehand_media::picture(&sc, &file, at, wide)
                     .ok()

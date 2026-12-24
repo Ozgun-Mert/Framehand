@@ -93,7 +93,7 @@ jobs:
           echo "FRAMEHAND_TEST_SPEECH_WAV=$RUNNER_TEMP/jfk.wav" >> "$GITHUB_ENV"
           echo "FRAMEHAND_WHISPER_MODEL=ggml-tiny.bin" >> "$GITHUB_ENV"
           echo "FRAMEHAND_MODELS_DIR=$RUNNER_TEMP/models" >> "$GITHUB_ENV"
-      - run: cargo test --workspace -- --nocapture
+      - run: cargo test --workspace --no-fail-fast -- --nocapture
         if: ${{ !cancelled() }}
         env:
           RUST_BACKTRACE: "1"

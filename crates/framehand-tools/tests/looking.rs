@@ -480,7 +480,9 @@ fn downloads_wait_for_a_yes() {
     );
     let web = || {
         let m = project.media().unwrap();
-        m.into_iter().filter(|m| m.web.is_some()).collect::<Vec<_>>()
+        m.into_iter()
+            .filter(|m| m.web.is_some())
+            .collect::<Vec<_>>()
     };
 
     // Nobody to ask: nothing is fetched.

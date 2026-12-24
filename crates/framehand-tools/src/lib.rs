@@ -809,9 +809,7 @@ impl Workspace {
         };
         let mut license = opt_s(args, "license").map(String::from);
         let mut rec = match self.import_in_place(&path)? {
-            Some(rec) => {
-                rec
-            }
+            Some(rec) => rec,
             None => {
                 let sc = self.sidecar()?;
                 let p = framehand_media::probe(&sc, &path)?;
