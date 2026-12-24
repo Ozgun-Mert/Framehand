@@ -546,7 +546,12 @@ fn three_shots(sc: &framehand_media::Sidecar, to: &Path) {
         .args(["-f", "lavfi", "-i", &shot("black", 2)])
         .args(["-f", "lavfi", "-i", &shot("white", 1)])
         .args(["-f", "lavfi", "-i", &shot("0x404040", 3)])
-        .args(["-filter_complex", "[0][1][2]concat=n=3:v=1[v]", "-map", "[v]"])
+        .args([
+            "-filter_complex",
+            "[0][1][2]concat=n=3:v=1[v]",
+            "-map",
+            "[v]",
+        ])
         .args(["-c:v", "mpeg4", "-q:v", "2"])
         .arg(to)
         .status()
@@ -562,7 +567,7 @@ fn a_watched_video_is_an_example_until_the_user_says_so() {
     };
     let p = Place::new();
     three_shots(&sc, &p.project().join("reel.mp4"));
-    let project = Project::open(&p.project()).unwrap();
+    let mut project = Project::open(&p.project()).unwrap();
     let video = project.create_video("Ad", None).unwrap().id;
     let mut ws = p.outside().in_chat(&video, Duration::ZERO);
     let t = call(&mut ws, "media_import", json!({"path": "reel.mp4"}));
@@ -605,7 +610,7 @@ fn a_link_is_watched_while_the_user_plays_it() {
         return;
     };
     let p = Place::new();
-    let project = Project::open(&p.project()).unwrap();
+    let mut project = Project::open(&p.project()).unwrap();
     let video = project.create_video("Ad", None).unwrap().id;
     let link = "https://x.example/watch?v=1";
     let says = json!({"at": 1, "role": "user", "text": format!("Make it like {link}")});

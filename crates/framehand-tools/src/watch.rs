@@ -150,12 +150,7 @@ fn first_sound(samples: &[f32], rate: usize) -> Option<f64> {
 /// "0:23.4".
 fn clock(secs: f64) -> String {
     let tenths = (secs.max(0.0) * 10.0).round() as u64;
-    format!(
-        "{}:{:02}.{}",
-        tenths / 600,
-        tenths / 10 % 60,
-        tenths % 10
-    )
+    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
 }
 
 fn short(text: &str, most: usize) -> String {
@@ -374,12 +369,7 @@ impl Workspace {
         }
         t.push_str("\n\nshots:");
         for (i, s) in starts.iter().enumerate().take(80) {
-            t.push_str(&format!(
-                "\n{} {} {:.1}s",
-                i + 1,
-                clock(*s),
-                end(i) - s
-            ));
+            t.push_str(&format!("\n{} {} {:.1}s", i + 1, clock(*s), end(i) - s));
             let w = said(*s, end(i));
             if !w.is_empty() {
                 t.push_str(&format!(" \"{}\"", short(&w, 160)));
