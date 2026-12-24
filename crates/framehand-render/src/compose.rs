@@ -56,7 +56,16 @@ fn hash_str(s: &str) -> u64 {
 
 impl Compositor {
     pub fn new() -> RenderResult<Self> {
-        let mut svg_options = usvg::Options::default();
+        let mut svg_options = usvg::Options {
+            // A drawing's pictures come inside it. By default it could also
+            // name any file on this PC, and drawings come from agents and
+            // the web (M10).
+            image_href_resolver: usvg::ImageHrefResolver {
+                resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+                resolve_string: Box::new(|_, _| None),
+            },
+            ..Default::default()
+        };
         svg_options
             .fontdb_mut()
             .load_font_data(crate::text::INTER_REGULAR.to_vec());
