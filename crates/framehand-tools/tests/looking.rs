@@ -357,8 +357,8 @@ fn nothing_changes_in_plan_mode() {
 
 /// Whether this PC has what page pictures need; CI has both.
 fn can_picture() -> bool {
-    let ok = framehand_tools::browser::find().is_some()
-        && framehand_media::Sidecar::locate().is_ok();
+    let ok =
+        framehand_tools::browser::find().is_some() && framehand_media::Sidecar::locate().is_ok();
     if !ok {
         eprintln!("skipped: needs Edge or Chrome, and FFmpeg");
     }
@@ -399,7 +399,8 @@ fn a_page_becomes_a_picture_and_a_clip() {
     assert!(r < 60 && b > 40, "{r} {b}");
 
     // One part, on a phone, only to look at.
-    let look = json!({"address": site, "text": "free for people", "device": "phone", "save": false});
+    let look =
+        json!({"address": site, "text": "free for people", "device": "phone", "save": false});
     let t = call(&mut ws, "web_screenshot", look);
     assert!(t.contains("only to look at"), "{t}");
     let e = fails(
@@ -410,7 +411,8 @@ fn a_page_becomes_a_picture_and_a_clip() {
     assert!(e.contains("isn't on the page"), "{e}");
     assert_eq!(project.media().unwrap().len(), media.len());
 
-    let clip = json!({"address": site, "seconds": 1, "text": "Prices", "wait": true, "name": "Scroll"});
+    let clip =
+        json!({"address": site, "seconds": 1, "text": "Prices", "wait": true, "name": "Scroll"});
     let t = call(&mut ws, "web_clip", clip);
     assert!(t.contains("1920x1080") && t.contains("1.00s"), "{t}");
 }

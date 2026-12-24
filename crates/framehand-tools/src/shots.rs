@@ -34,8 +34,7 @@ pub(crate) fn waiting_room() -> ToolResult<PathBuf> {
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));
-    std::fs::create_dir_all(&d)
-        .map_err(|e| ToolError::BadArgs(format!("{}: {e}", d.display())))?;
+    std::fs::create_dir_all(&d).map_err(|e| ToolError::BadArgs(format!("{}: {e}", d.display())))?;
     Ok(d)
 }
 
@@ -147,8 +146,8 @@ impl Workspace {
                 };
                 let mut project = Project::open(&folder).map_err(|e| e.to_string())?;
                 let name = name.unwrap_or(host);
-                let rec = keep(&mut project, &sc, &file, &name, web, None)
-                    .map_err(|e| e.to_string())?;
+                let rec =
+                    keep(&mut project, &sc, &file, &name, web, None).map_err(|e| e.to_string())?;
                 Ok(json!({"media": rec.id, "about": media_line(&rec)}))
             })();
             let _ = std::fs::remove_dir_all(&dir);

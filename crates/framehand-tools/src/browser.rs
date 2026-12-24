@@ -227,7 +227,8 @@ const CHECK: &str = r#"(() => {
 })()"#;
 
 /// Moving things stand still, and what fades in is there.
-const STILL: &str = "for (const a of document.getAnimations()) { try { a.finish(); } catch { a.pause(); } }";
+const STILL: &str =
+    "for (const a of document.getAnimations()) { try { a.finish(); } catch { a.pause(); } }";
 
 /// Finds a part of the page and says where it is.
 const FIND: &str = r#"((selector, text) => {
