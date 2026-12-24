@@ -298,7 +298,9 @@ const IN_PLAN: &[&str] = &[
 #[test]
 fn nothing_changes_in_plan_mode() {
     let p = Place::new();
-    let user = Project::open(&p.project()).unwrap().create_video("Ad", None);
+    let user = Project::open(&p.project())
+        .unwrap()
+        .create_video("Ad", None);
     let video = user.unwrap().id;
     let store = SwitchStore::new(&p.config());
     let set = |plan| {
@@ -317,7 +319,8 @@ fn nothing_changes_in_plan_mode() {
         {"duration": "4s", "title": "Hook", "see": "Dark screen", "text": "Still typing?"},
         {"duration": "2.5s", "title": "End", "see": "The logo"},
     ]);
-    let write = json!({"video": video, "title": "Teaser", "scenes": scenes, "missing": ["the logo"]});
+    let write =
+        json!({"video": video, "title": "Teaser", "scenes": scenes, "missing": ["the logo"]});
     let t = call(&mut ws, "plan_write", write.clone());
     assert!(t.contains("plan 1") && t.contains("0:06.5"), "{t}");
     call(&mut ws, "plan_write", write);
@@ -340,7 +343,11 @@ fn nothing_changes_in_plan_mode() {
     let t = call(&mut ws, "plan_scene_done", done);
     assert!(t.contains("next is scene 2"), "{t}");
     assert!(note(false).contains("(done)"));
-    call(&mut ws, "plan_scene_done", json!({"video": video, "scene": 2}));
+    call(
+        &mut ws,
+        "plan_scene_done",
+        json!({"video": video, "scene": 2}),
+    );
     assert_eq!(note(false), "", "all made");
 }
 

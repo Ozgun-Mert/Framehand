@@ -285,12 +285,7 @@ async fn plans(
 }
 
 #[tauri::command]
-async fn accept_plan(
-    b: B<'_>,
-    project: PathBuf,
-    video: String,
-    version: u32,
-) -> Res<Switches> {
+async fn accept_plan(b: B<'_>, project: PathBuf, video: String, version: u32) -> Res<Switches> {
     b.accept_plan(&project, &video, version)
 }
 

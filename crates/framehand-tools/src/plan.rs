@@ -156,10 +156,7 @@ anything.\n{}]\n",
 /// Whether a tool may run in Plan mode: everything that only looks, and
 /// writing the plan itself.
 pub(crate) fn allowed_in_plan(tool: &str) -> bool {
-    tool == "plan_write"
-        || specs::all()
-            .iter()
-            .any(|s| s.name == tool && s.read_only)
+    tool == "plan_write" || specs::all().iter().any(|s| s.name == tool && s.read_only)
 }
 
 impl Workspace {
@@ -198,7 +195,10 @@ impl Workspace {
                 done: false,
             };
             if scene.title.is_empty() || scene.see.is_empty() {
-                return bad(format!("scene {} needs a `title` and what you `see`", i + 1));
+                return bad(format!(
+                    "scene {} needs a `title` and what you `see`",
+                    i + 1
+                ));
             }
             start += duration;
             scenes.push(scene);

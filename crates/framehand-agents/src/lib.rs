@@ -167,7 +167,9 @@ impl std::fmt::Debug for Approver {
 /// (M10). Gets Claude Code's list of questions and gives back the answers by
 /// question; None when the user stopped the turn instead.
 #[derive(Clone)]
-pub struct Asker(pub std::sync::Arc<dyn Fn(&Value) -> Option<Value> + Send + Sync>);
+pub struct Asker(pub std::sync::Arc<AskFn>);
+
+pub type AskFn = dyn Fn(&Value) -> Option<Value> + Send + Sync;
 
 impl std::fmt::Debug for Asker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

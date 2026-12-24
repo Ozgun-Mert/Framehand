@@ -261,7 +261,9 @@ impl Workspace {
     /// Addresses from the user, a search or a page the agent read are fine.
     /// One it made up, with room for other text, asks first.
     pub(crate) fn may_open(&mut self, address: &str) -> ToolResult<()> {
-        if !carries_text(address) || self.seen().contains(&same(address)) || self.user_wrote(address)
+        if !carries_text(address)
+            || self.seen().contains(&same(address))
+            || self.user_wrote(address)
         {
             return Ok(());
         }
