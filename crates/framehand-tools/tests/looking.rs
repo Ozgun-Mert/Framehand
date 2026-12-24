@@ -1,0 +1,296 @@
+//! M10: the agent looks at files and web pages. It reads the project's folder
+//! and folders the user allowed, never passwords or keys, and web pages only
+//! while the user has the internet on.
+
+use framehand_core::project::Project;
+use framehand_core::{Author, Format, Rational};
+use framehand_tools::access::Access;
+use framehand_tools::asks::Asks;
+use framehand_tools::switches::{SwitchStore, Switches};
+use framehand_tools::{Reach, Workspace};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const VIDEO: &str = "vid_1";
+
+struct Place {
+    dir: tempfile::TempDir,
+}
+
+impl Place {
+    /// A project, another folder next to it, and the app's settings folder.
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let p = Self { dir };
+        for (f, text) in [
+            ("project/notes.md", "# Ad\nThe secret colour is teal."),
+            ("project/.env", "KEY=1"),
+            ("other/README.md", "FormSynced fills forms.\nIt is fast."),
+            ("other/src/app.ts", "export const NAME = 'FormSynced';"),
+            ("other/.env.local", "TOKEN=abc"),
+            ("other/node_modules/x/index.js", "FormSynced"),
+            ("other/key.txt", "-----BEGIN PRIVATE KEY-----\nFormSynced"),
+        ] {
+            let f = p.at(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, text).unwrap();
+        }
+        let format = Format::new(320, 180, Rational::fps(25));
+        Project::create_in_folder(&p.project(), "Ads", format).unwrap();
+        p
+    }
+
+    fn at(&self, rel: &str) -> PathBuf {
+        self.dir.path().join(rel)
+    }
+
+    fn project(&self) -> PathBuf {
+        self.at("project")
+    }
+
+    fn config(&self) -> PathBuf {
+        self.at("config")
+    }
+
+    /// An agent in the video's chat.
+    fn agent(&self, wait: Duration) -> Workspace {
+        self.outside().in_chat(VIDEO, wait)
+    }
+
+    /// An agent that isn't in the app.
+    fn outside(&self) -> Workspace {
+        let a = Author::Agent {
+            session: "test".into(),
+        };
+        Workspace::open(&self.project(), a)
+            .unwrap()
+            .fenced()
+            .with_config(Some(self.config()))
+    }
+}
+
+fn call(ws: &mut Workspace, name: &str, args: Value) -> String {
+    ws.call(name, &args)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+        .text
+}
+
+fn fails(ws: &mut Workspace, name: &str, args: Value) -> String {
+    match ws.call(name, &args) {
+        Ok(o) => panic!("{name} should fail, but: {}", o.text),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// Answer the next card like the user would, and give back what it said.
+fn answer(asks: &Asks, reply: impl FnOnce(&Value) -> Value) -> Value {
+    for _ in 0..500 {
+        if let Some(a) = asks.list().first() {
+            asks.answer(&a.id, &reply(&a.data)).unwrap();
+            return a.data.clone();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("nothing was asked");
+}
+
+#[test]
+fn the_project_folder_is_open_without_its_secrets() {
+    let p = Place::new();
+    let mut ws = p.outside();
+    let list = call(&mut ws, "files_list", json!({}));
+    assert!(list.contains("notes.md"), "{list}");
+    assert!(!list.contains(".framehand"), "{list}");
+    assert!(
+        list.contains("skipped, because they look like passwords or keys: .env"),
+        "{list}"
+    );
+    let t = call(&mut ws, "files_read", json!({"path": "notes.md"}));
+    assert!(t.contains("teal"), "{t}");
+    let e = fails(&mut ws, "files_read", json!({"path": ".env"}));
+    assert!(e.contains("never read") && !e.contains("KEY=1"), "{e}");
+    let e = fails(
+        &mut ws,
+        "files_read",
+        json!({"path": ".framehand/project.json"}),
+    );
+    assert!(e.contains("own folder"), "{e}");
+    let hits = call(&mut ws, "files_search", json!({"query": "TEAL"}));
+    assert!(hits.contains("notes.md:2:"), "{hits}");
+}
+
+#[test]
+fn another_folder_opens_after_one_yes() {
+    let p = Place::new();
+    let other = p.at("other");
+    let mut ws = p.agent(Duration::from_secs(20));
+    let asks = Asks::new(&p.config());
+    let user = {
+        let (asks, project, folder) = (asks.clone(), p.project(), other.clone());
+        let access = Access::new(&p.config());
+        std::thread::spawn(move || {
+            answer(&asks, |d| {
+                assert!(d["folder"].as_str().unwrap().ends_with("other"));
+                access.allow(&project, &folder).unwrap();
+                json!({"allow": true})
+            })
+        })
+    };
+    let list = call(&mut ws, "files_list", json!({"folder": other, "depth": 3}));
+    user.join().unwrap();
+    assert!(list.contains("src/app.ts"), "{list}");
+    assert!(list.contains("node_modules/ (not opened)"), "{list}");
+    assert!(list.contains(".env.local"), "told it was skipped: {list}");
+    // Everything in it, without asking again.
+    let t = call(
+        &mut ws,
+        "files_read",
+        json!({"path": other.join("src/app.ts")}),
+    );
+    assert!(t.contains("FormSynced"), "{t}");
+    let hits = call(
+        &mut ws,
+        "files_search",
+        json!({"query": "formsynced", "folder": other}),
+    );
+    assert_eq!(hits.lines().count(), 2, "{hits}");
+    for f in [".env.local", "key.txt"] {
+        let e = fails(&mut ws, "files_read", json!({"path": other.join(f)}));
+        assert!(e.contains("never read"), "{e}");
+    }
+    assert!(asks.list().is_empty());
+    // An agent outside the app may use what was allowed, until it's removed.
+    let mut out = p.outside();
+    let readme = json!({"path": other.join("README.md")});
+    call(&mut out, "files_read", readme.clone());
+    let access = Access::new(&p.config());
+    let list = access.folders(&p.project());
+    access.remove(&p.project(), &list[0]).unwrap();
+    let e = fails(&mut out, "files_read", readme);
+    assert!(e.contains("outside the project folder"), "{e}");
+}
+
+#[test]
+fn a_no_is_a_no() {
+    let p = Place::new();
+    let mut ws = p.agent(Duration::from_secs(20));
+    let asks = Asks::new(&p.config());
+    let user = {
+        let asks = asks.clone();
+        std::thread::spawn(move || answer(&asks, |_| json!({"allow": false})))
+    };
+    let read = json!({"path": p.at("other/README.md")});
+    let e = fails(&mut ws, "files_read", read.clone());
+    user.join().unwrap();
+    assert!(e.contains("said no"), "{e}");
+    // Not asked twice, and the file next to it is no way around.
+    assert!(fails(&mut ws, "files_read", read).contains("said no"));
+    assert!(asks.list().is_empty());
+    // A yes that the app didn't write down opens nothing.
+    let mut ws = p.agent(Duration::from_secs(20));
+    let user = std::thread::spawn(move || answer(&asks, |_| json!({"allow": true})));
+    let e = fails(&mut ws, "files_list", json!({"folder": p.at("other")}));
+    user.join().unwrap();
+    assert!(e.contains("outside the project folder"), "{e}");
+}
+
+#[test]
+fn a_slow_answer_is_picked_up_by_the_next_call() {
+    let p = Place::new();
+    let mut ws = p.agent(Duration::from_millis(50));
+    let q = json!({"questions": [{"question": "How long?", "options": [{"label": "15 s"}, {"label": "30 s"}]}]});
+    let e = fails(&mut ws, "ask_user", q.clone());
+    assert!(e.contains("same call again"), "{e}");
+    let asks = Asks::new(&p.config());
+    assert_eq!(asks.list().len(), 1);
+    answer(&asks, |_| json!({"answers": {"How long?": "20 s"}}));
+    let t = call(&mut ws, "ask_user", q);
+    assert!(t.contains("How long?\n  20 s"), "{t}");
+}
+
+/// A web server on this PC that answers every request with one page.
+fn serve(kind: &'static str, body: &'static str) -> String {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut c in l.incoming().flatten() {
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf);
+            let _ = write!(
+                c,
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    at
+}
+
+#[test]
+fn pages_are_read_while_the_internet_is_on() {
+    let p = Place::new();
+    let site = serve(
+        "text/html; charset=utf-8",
+        "<title>FormSynced</title><p>Fill forms once.</p><a href='/next?page=2&from=home'>More</a>",
+    );
+    let mut ws = p.agent(Duration::from_millis(50)).reaching(Reach::Anywhere);
+    let t = call(&mut ws, "web_read", json!({"address": site}));
+    assert!(t.contains("FormSynced") && t.contains("Fill forms once."));
+    assert!(t.contains("More: http"), "{t}");
+    // A link from the page is fine; the same with more text in it asks.
+    let next = format!("{site}/next?page=2&from=home");
+    call(&mut ws, "web_read", json!({"address": next}));
+    let e = fails(
+        &mut ws,
+        "web_read",
+        json!({"address": format!("{next}&note=the+secret+colour+is+teal")}),
+    );
+    assert!(e.contains("hasn't answered"), "{e}");
+    assert_eq!(Asks::new(&p.config()).list()[0].kind, "address");
+
+    // The switch counts from the next call on.
+    let off = Switches {
+        plan: false,
+        web: false,
+    };
+    SwitchStore::new(&p.config())
+        .set(&p.project(), VIDEO, Some(off))
+        .unwrap();
+    let e = fails(&mut ws, "web_read", json!({"address": site}));
+    assert!(e.contains("switched the internet off"), "{e}");
+
+    // Agents can't reach this PC.
+    let mut ws = p.outside();
+    let e = fails(&mut ws, "web_read", json!({"address": site}));
+    assert!(e.contains("public web address"), "{e}");
+}
+
+/// Nothing Framehand's tools do may write to the user's own files.
+#[test]
+fn looking_changes_nothing() {
+    let p = Place::new();
+    let other = p.at("other");
+    Access::new(&p.config())
+        .allow(&p.project(), &other)
+        .unwrap();
+    let state = |d: &Path| {
+        let mut v: Vec<_> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| (e.file_name(), std::fs::read(e.path()).unwrap_or_default()))
+            .collect();
+        v.sort();
+        v
+    };
+    let before = state(&other);
+    let mut ws = p.outside();
+    call(&mut ws, "files_list", json!({"folder": other}));
+    call(
+        &mut ws,
+        "files_read",
+        json!({"path": other.join("README.md")}),
+    );
+    assert_eq!(state(&other), before);
+}

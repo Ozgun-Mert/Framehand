@@ -2,16 +2,25 @@
 //! `framehand` CLI both call [`Workspace::call`], and the in-app agent will
 //! too, so anything one surface can do, the others can (plan section 4 rule).
 
+pub mod access;
+pub mod asks;
+mod cards;
+mod files;
 mod m3;
 mod m5;
 mod m6;
 mod m7;
 mod m8;
 mod m9;
+pub mod page;
+mod web;
 pub use m7::check_url;
 pub use m8::{crop_path, search_transcript, subject_x, transcribe_voice, Hit};
 pub use m9::LicenseAsk;
+pub use web::{is_public, Reach};
 pub mod specs;
+mod specs_m10;
+pub mod switches;
 pub mod timearg;
 mod validate;
 
@@ -93,6 +102,8 @@ pub struct Workspace {
     fenced: bool,
     /// How long a call waits for the user's answer in the app (M9).
     ask_wait: std::time::Duration,
+    /// The app's settings folder and the chat this session belongs to (M10).
+    link: cards::Link,
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a Value> {
@@ -196,6 +207,7 @@ impl Workspace {
             use_proxies: true,
             fenced: false,
             ask_wait: std::time::Duration::ZERO,
+            link: cards::Link::default(),
         })
     }
 
@@ -346,6 +358,11 @@ impl Workspace {
         let args = if args.is_null() { &empty } else { args };
         match name {
             "project_overview" => self.project_overview(),
+            "files_list" => self.files_list(args),
+            "files_search" => self.files_search(args),
+            "files_read" => self.files_read(args),
+            "web_read" => self.web_read(args),
+            "ask_user" => self.ask_user(args),
             "video_create" => self.video_create(args),
             "timeline_summary" => {
                 let tl = self.timeline(s(args, "video")?)?;

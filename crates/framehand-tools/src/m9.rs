@@ -113,15 +113,13 @@ impl Workspace {
         Ok(Output::text(media_lines(&all, more, LIST_UNREAD)))
     }
 
-    /// Where an agent may take a file from: the project's folder only.
-    pub(crate) fn check_fence(&self, path: &Path) -> ToolResult<()> {
+    /// Where an agent may take a file from: the project's folder, and folders
+    /// the user allowed (M10).
+    pub(crate) fn check_fence(&mut self, path: &Path) -> ToolResult<()> {
         if !self.fenced || self.project.path_in_folder(path).is_some() {
             return Ok(());
         }
-        bad(format!(
-            "{} is outside the project folder, where agents can't go. Ask the user to add it with \"+\" in the message box, or to put it in the project folder.",
-            path.display()
-        ))
+        self.readable(path).map(|_| ())
     }
 
     /// A file already in the user's folder is used where it is.
