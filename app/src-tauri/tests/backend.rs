@@ -546,3 +546,94 @@ fn approvals_wait_for_the_user() {
         .answer(shown["id"].as_u64().unwrap(), true)
         .is_err());
 }
+
+/// Wait for the next card, answer it, and give it back.
+fn answer(b: &Backend, reply: serde_json::Value) -> framehand_tools::asks::Ask {
+    for _ in 0..400 {
+        if let Some(a) = b.asks().into_iter().next() {
+            b.answer_ask(&a.id, &reply).unwrap();
+            return a;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("nothing was asked");
+}
+
+/// M10: the agent's questions and the folder it needs are cards in the chat.
+#[test]
+fn cards_are_answered_in_the_chat() {
+    if !fake_claude() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let b = std::sync::Arc::new(backend(tmp.path()));
+    let p = b.create_project("Cards", "landscape", 25).unwrap();
+    let v = b.create_video(&p, "One", None, None).unwrap();
+    let other = tmp.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("README.md"), "FormSynced").unwrap();
+    std::fs::write(other.join(".env"), "KEY=1").unwrap();
+    let send = |text: String| {
+        let (b, p, v) = (b.clone(), p.clone(), v.clone());
+        std::thread::spawn(move || {
+            let mut said = String::new();
+            let r = b.send(&p, &v, &say(&text), &mut |e| {
+                if let AgentEvent::Text { text } = e {
+                    said.push_str(text);
+                    said.push('\n');
+                }
+            });
+            (said, r)
+        })
+    };
+
+    let t = send("Please ask me".into());
+    let a = answer(&b, serde_json::json!({"answers": {"How long?": "20 s"}}));
+    assert_eq!((a.kind.as_str(), &a.project), ("questions", &p));
+    assert_eq!(a.data["questions"][0]["header"], "Length");
+    let (said, r) = t.join().unwrap();
+    r.unwrap();
+    assert!(said.contains("You picked 20 s."), "{said}");
+    let log = b.chat_history(&p, &v).unwrap();
+    assert!(log
+        .iter()
+        .any(|e| e["role"] == "answer" && e["answers"]["How long?"] == "20 s"));
+
+    let look = format!("look at {}", other.display());
+    let t = send(look.clone());
+    let a = answer(&b, serde_json::json!({"allow": true}));
+    assert_eq!(a.kind, "folder");
+    let (said, r) = t.join().unwrap();
+    r.unwrap();
+    assert!(
+        said.contains("true:") && said.contains("README.md"),
+        "{said}"
+    );
+    assert!(!said.contains("KEY=1"), "{said}");
+    let allowed = b.allowed_folders(&p);
+    assert_eq!(allowed.len(), 1);
+
+    // Taken back, it's asked again; Stop takes the card away.
+    b.disallow_folder(&p, &allowed[0]).unwrap();
+    let t = send(look);
+    for _ in 0..400 {
+        if !b.asks().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(b.asks().len(), 1);
+    b.stop(&p, &v);
+    assert_eq!(t.join().unwrap().1.unwrap_err(), "stopped");
+    assert!(b.asks().is_empty() && b.allowed_folders(&p).is_empty());
+    assert!(b
+        .allow_folder(&p, tmp.path().ancestors().last().unwrap())
+        .is_err());
+
+    // Copying a project never carries permissions: they aren't in it.
+    b.allow_folder(&p, &other).unwrap();
+    let inside = walk(&p).into_iter().any(|f| {
+        std::fs::read_to_string(&f).is_ok_and(|t| t.contains("\"folders\"") && t.contains("other"))
+    });
+    assert!(!inside);
+}

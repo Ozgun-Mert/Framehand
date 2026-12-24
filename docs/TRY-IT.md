@@ -141,7 +141,8 @@ and are used where they are: nothing is copied, moved or changed. Framehand
 keeps its own things (videos, chats, memory, exports) in a hidden
 `.framehand` folder inside. Projects made before M9 keep working as they were.
 
-Agents only see files inside that folder. Files you add to a message from
+Agents only see files inside that folder and in folders you allow (see "Files
+and the internet"). Files you add to a message from
 somewhere else are copied into the project first. Sound found in the folder
 has no license on record, so Framehand asks you for one the first time it's
 used.
@@ -163,8 +164,49 @@ used.
   reject them. "Accept the agent's memory changes without asking me" is on the
   Project memory page.
 
-Only Framehand's own tools are allowed for the agent; anything else it asks to
-do is declined.
+Only Framehand's own tools, web search and questions are allowed for the
+agent; anything else it asks to do is declined.
+
+### Plan first (M10)
+
+The button at the bottom left of the message box switches between **Make** and
+**Plan** (Shift+Tab does too). In Plan the agent looks around, asks you
+questions with answers to click, and writes a storyboard. It can't change the
+video, memory or files. **Make the video** approves the storyboard and starts;
+**Keep planning** puts you back in the message box to say what to change. While
+it's made, finished scenes get a check mark. "Plan" above the preview opens the
+storyboard again.
+
+Try: switch to Plan and send "A 20 second vertical teaser for the product in
+C:\path\to\your\folder".
+
+### Files and the internet (M10)
+
+- **Folders:** when the agent needs a folder outside the project, a card asks
+  once. After "Allow for this project" it can read everything in it except
+  files that look like passwords or keys, and change nothing. "+" then "Add a
+  folder" does the same ahead of time, and "Folders the agent can read" in the
+  project's "..." menu lists and removes them. What it reads goes to Anthropic
+  or OpenAI, like your messages.
+- **Web:** the agent searches, reads pages, and takes pictures or scrolling
+  clips of them with the Edge or Chrome on your PC, in a hidden window without
+  your cookies or sign-ins. "+" has a **Web** switch for each video. An address
+  the agent put together itself, with room for other text in it, asks first.
+- **Downloads** always ask, with a picture, the source and the license found.
+  Sound without a license isn't offered.
+- **Videos to learn from:** send a link and say "make it like this one". A card
+  opens the site's own player in a small window: you press play (and sign in if
+  you have to), and the agent gets the cuts, the pace, the words and some
+  stills. Nothing is downloaded, and the pictures and sound taken are deleted
+  afterwards. It takes as long as the video, 20 minutes at most, and works on
+  Windows only. Protected films show as black. The sites' terms don't clearly
+  allow this. Or add the video as a file: that works everywhere, and before
+  pieces of it are used Framehand asks once whether you have the rights.
+
+Hidden text on a page or in a file can try to trick an agent into sending
+something out. Skipped secrets, the address card and the opened steps in the
+chat lower that risk, but they can't remove it. Turn Web off for work with
+private files.
 
 ### The sidebar
 

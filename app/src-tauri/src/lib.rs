@@ -2,10 +2,14 @@
 
 pub mod backend;
 pub mod sidebar;
+pub mod watch;
+#[cfg(windows)]
+mod watch_window;
 
 use backend::{Backend, CliModels, FolderPick, Message, Res, Settings, VideoState};
 use framehand_agents::detect::CliInfo;
 use framehand_agents::session::Attachment;
+use framehand_tools::switches::Switches;
 use serde_json::{json, Value};
 use sidebar::{Choice, SidebarProject, VideoRef};
 use std::path::PathBuf;
@@ -238,6 +242,121 @@ async fn license_answer(
     b.license_answer(&project, &media, license.as_deref())
 }
 
+/// Cards waiting for the user (M10): folders, questions and the like.
+#[tauri::command]
+async fn asks(b: B<'_>) -> Res<Vec<framehand_tools::asks::Ask>> {
+    Ok(b.asks())
+}
+
+#[tauri::command]
+async fn answer_ask(b: B<'_>, id: String, answer: Value) -> Res<()> {
+    b.answer_ask(&id, &answer)
+}
+
+/// Open the site's own player for a link the user sent, and watch it.
+#[tauri::command]
+async fn watch_open(app: tauri::AppHandle, b: B<'_>, id: String) -> Res<()> {
+    let link = b.watch_link(&id)?;
+    open_player(app, b.inner().clone(), id, &link)
+}
+
+/// The user is done playing it.
+#[tauri::command]
+async fn watch_done(b: B<'_>, id: String) -> Res<()> {
+    b.watches.end(&id, true);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn open_player(app: tauri::AppHandle, b: Arc<Backend>, id: String, link: &str) -> Res<()> {
+    use tauri::webview::NewWindowResponse;
+    let url: tauri::Url = link
+        .parse()
+        .map_err(|_| "that link can't be opened".to_string())?;
+    let Some(w) = b.watches.begin(&id) else {
+        // Open already: bring it to the front.
+        if let Some(w) = app.get_webview_window(&id) {
+            let _ = w.set_focus();
+        }
+        return Ok(());
+    };
+    // A profile of its own, so its sound can be told apart, and nothing stays.
+    let profile = b.config_dir().join("watch").join(format!("{id}-window"));
+    let made = tauri::WebviewWindowBuilder::new(&app, &id, tauri::WebviewUrl::External(url))
+        .title("Press play. The agent watches along.")
+        .inner_size(1000.0, 680.0)
+        .incognito(true)
+        .data_directory(profile.clone())
+        .on_navigation(|u| matches!(u.scheme(), "https" | "about" | "blob" | "data"))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, _| false)
+        .build();
+    let window = match made {
+        Ok(w) => w,
+        Err(e) => {
+            w.fail("The player's window didn't open.");
+            return Err(e.to_string());
+        }
+    };
+    std::thread::spawn(move || {
+        let mut player = watch_window::Window::new(window.clone());
+        watch::run(&mut player, &w, b.config_dir(), &id);
+        let _ = window.destroy();
+        // Its programs let go of the files a moment later.
+        for _ in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if std::fs::remove_dir_all(&profile).is_ok() || !profile.exists() {
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn open_player(_: tauri::AppHandle, _: Arc<Backend>, _: String, _: &str) -> Res<()> {
+    Err("Links can only be watched on Windows for now. Add the video as a file instead.".into())
+}
+
+#[tauri::command]
+async fn allowed_folders(b: B<'_>, project: PathBuf) -> Res<Vec<PathBuf>> {
+    Ok(b.allowed_folders(&project))
+}
+
+#[tauri::command]
+async fn allow_folder(b: B<'_>, project: PathBuf, folder: PathBuf) -> Res<()> {
+    b.allow_folder(&project, &folder)
+}
+
+#[tauri::command]
+async fn disallow_folder(b: B<'_>, project: PathBuf, folder: PathBuf) -> Res<()> {
+    b.disallow_folder(&project, &folder)
+}
+
+#[tauri::command]
+async fn switches(b: B<'_>, project: PathBuf, video: String) -> Res<Switches> {
+    Ok(b.switches(&project, &video))
+}
+
+#[tauri::command]
+async fn set_switches(b: B<'_>, project: PathBuf, video: String, switches: Switches) -> Res<()> {
+    b.set_switches(&project, &video, switches)
+}
+
+#[tauri::command]
+async fn plans(
+    b: B<'_>,
+    project: PathBuf,
+    video: String,
+) -> Res<Vec<framehand_tools::plan::VideoPlan>> {
+    b.plans(&project, &video)
+}
+
+#[tauri::command]
+async fn accept_plan(b: B<'_>, project: PathBuf, video: String, version: u32) -> Res<Switches> {
+    b.accept_plan(&project, &video, version)
+}
+
 #[tauri::command]
 async fn restore_before(
     b: B<'_>,
@@ -420,38 +539,50 @@ async fn cancel_job(b: B<'_>, project: PathBuf, id: String) -> Res<()> {
     b.cancel_job(&project, &id)
 }
 
-/// `framehand-app mcp --project <dir> [--session <name>]`: the app doubles as
-/// Framehand's MCP server, so the agent CLIs it starts need nothing else
-/// installed.
+/// `framehand-app mcp --project <dir> [--session <name>] [--video <id>
+/// --config <dir> --wait <seconds>]`: the app doubles as Framehand's MCP
+/// server, so the agent CLIs it starts need nothing else installed. With a
+/// video, its chat in the open app shows what the user has to decide.
 fn run_mcp(args: &[String]) -> Result<(), String> {
     let mut project = PathBuf::from(".");
     let mut session = "mcp".to_string();
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--project" => {
-                project = args.get(i + 1).ok_or("--project needs a folder")?.into();
-                i += 1;
-            }
-            "--session" => {
-                session = args.get(i + 1).ok_or("--session needs a name")?.clone();
-                i += 1;
-            }
+    let (mut video, mut config) = (None, None);
+    // Codex gives a tool call 60 seconds.
+    let mut wait = 45;
+    for pair in args.chunks(2) {
+        let [key, value] = pair else {
+            return Err(format!("{} needs a value", pair[0]));
+        };
+        match key.as_str() {
+            "--project" => project = value.into(),
+            "--session" => session = value.clone(),
+            "--video" => video = Some(value.clone()),
+            "--config" => config = Some(PathBuf::from(value)),
+            "--wait" => wait = value.parse().map_err(|_| "--wait needs seconds")?,
             o => return Err(format!("unknown argument {o}")),
         }
-        i += 1;
     }
-    // The app is open next to it, so a question to the user can be answered.
-    // Codex gives a tool call 60 seconds.
-    let wait = std::time::Duration::from_secs(45);
-    let server = framehand_mcp::FramehandServer::open_waiting(&project, &session, wait)
-        .map_err(|e| e.to_string())?;
-    tokio::runtime::Builder::new_multi_thread()
+    let server = match (video, config) {
+        (Some(video), Some(config)) => framehand_mcp::FramehandServer::open_chat(
+            &project,
+            &session,
+            framehand_mcp::Chat {
+                config,
+                video,
+                wait: std::time::Duration::from_secs(wait),
+            },
+        ),
+        _ => framehand_mcp::FramehandServer::open(&project, &session),
+    }
+    .map_err(|e| e.to_string())?;
+    let done = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?
         .block_on(server.serve_stdio())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    framehand_tools::browser::close_all();
+    done
 }
 
 /// Start the app, or the MCP server when the first argument is `mcp`.
@@ -486,6 +617,14 @@ pub fn run() {
             app.manage(backend);
             Ok(())
         })
+        // A player that's still open doesn't keep the app running.
+        .on_window_event(|w, e| {
+            if w.label() == "main" && matches!(e, tauri::WindowEvent::Destroyed) {
+                for other in w.app_handle().webview_windows().into_values() {
+                    let _ = other.destroy();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             app_status,
             settings,
@@ -518,6 +657,17 @@ pub fn run() {
             keep_pasted,
             license_asks,
             license_answer,
+            asks,
+            answer_ask,
+            watch_open,
+            watch_done,
+            allowed_folders,
+            allow_folder,
+            disallow_folder,
+            switches,
+            set_switches,
+            plans,
+            accept_plan,
             restore_before,
             overview,
             video_state,

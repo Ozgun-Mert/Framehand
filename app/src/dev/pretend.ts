@@ -4,7 +4,7 @@
 // each scene. The app's own build never contains this file.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { AgentEvent, ChatEntry, CliModels, MediaRecord, SidebarProject, Timeline } from "../api";
+import type { AgentEvent, Ask, ChatEntry, CliModels, MediaRecord, SidebarProject, Timeline, VideoPlan } from "../api";
 
 const WORK = "C:\\Videos\\formsynced";
 const FUN = "C:\\Users\\me\\Documents\\Framehand\\my-channel";
@@ -98,6 +98,37 @@ let proposals = [{
   change: { kind: "style_kit", value: { fonts: ["Inter"], colors: { brand: "#e8743b" } } },
 }];
 let licenses: { media: string; name: string; video: string }[] = [];
+// A storyboard, before and after a change (plan M10 3).
+const plan = (version: number, more: Partial<VideoPlan> = {}): VideoPlan => ({
+  version, fps: "30", title: "FormSynced teaser", style: "Dark navy with green, Inter, quick cuts", music: "Light electronic, from your folder",
+  missing: ["The logo as a file with a clear background"], accepted: false, scenes: [
+    { start: 0, duration: 120, title: "Hook", see: "Dark screen. The question types itself in, then stops halfway.", text: "Still typing the same details?", voice: "Every job form. Again.", done: false },
+    { start: 120, duration: 210, title: "Same form, two ways", see: "Left, someone types by hand while a clock runs. Right, one click fills it all.", text: "4:12 against 0:03", done: false },
+    { start: 330, duration: 360, title: "Install it free", see: "The logo, the browser button and the site's address.", voice: "FormSynced. Fill it once.", sound: "Soft click, then the music ends", done: false },
+  ], ...more,
+});
+let plans: VideoPlan[] = [];
+let asks: Ask[] = [];
+let switches = { plan: false, web: true };
+let folders = ["C:\\Development\\formsynced", "D:\\Brand\\2026"];
+const PLAN_TURN: ChatEntry[] = [
+  { at: now, role: "user", text: "Make a teaser for FormSynced. The code is in C:\\Development\\formsynced", cli: "claude", plan: true, before: "cp_0001" },
+  say("I'll look at what it does first."),
+  ...did("files_list"), ...did("files_read"), ...did("files_read"), ...did("files_read"),
+  ev({ kind: "tool_call", name: "WebSearch", framehand: false, input: { query: "form filling extension" } }), ev({ kind: "tool_result", name: "WebSearch", ok: true, text: "" }),
+  ...did("web_read"), ...did("web_read"),
+  ev({ kind: "tool_call", name: "AskUserQuestion", framehand: false, input: {} }),
+  { at: now, role: "answer", answers: { "How long should it be?": "About 20 seconds", "Who is it for?": "People looking for a job" } },
+  ev({ kind: "tool_result", name: "AskUserQuestion", ok: true, text: "" }),
+  ...did("plan_write", {}, true, "saved plan 1 (0:30)."),
+  say("Here's the plan. The hook is a question they ask themselves every day."),
+  ev({ kind: "turn_done", usage: null }),
+  { at: now, role: "user", text: "Shorter, and end on the browser button", cli: "claude", plan: true, before: "cp_0002" },
+  ...did("plan_write", {}, true, "saved plan 2 (0:23)."),
+  say("Now it's 23 seconds and ends on the button."),
+  ev({ kind: "turn_done", usage: null }),
+];
+
 let running: { project: string; video: string }[] = [];
 
 export async function pretend() {
@@ -118,6 +149,59 @@ export async function pretend() {
       ...FONT_TURN, { at: now, role: "user", text: "Now move both titles up a little", cli: "claude", before: "cp_0005" },
       say("Moving them clear of the captions."),
       ev({ kind: "tool_call", name: "edit", framehand: true, input: { commands: [{ op: "move", id: "text_4f2" }, { op: "move", id: "text_5a1" }] } }),
+    ];
+  }
+  if (scene === "plan" || scene === "making" || scene === "asking") {
+    chats.vid_1a2 = [...PLAN_TURN];
+    plans = [plan(1), plan(2)];
+    switches = { plan: true, web: true };
+  }
+  if (scene === "making") {
+    const p = plan(2, { accepted: true, missing: [] });
+    p.scenes[0].done = true;
+    plans = [plan(1), p];
+    switches = { plan: false, web: false };
+    running = [at];
+    chats.vid_1a2.push(
+      { at: now, role: "user", text: "Make the video from this plan.", cli: "claude", before: "cp_0003" },
+      ...did("text_add"), ...did("plan_scene_done"),
+      ev({ kind: "tool_call", name: "text_add", framehand: true, input: {} }));
+  }
+  if (scene === "asking") {
+    running = [at];
+    chats.vid_1a2 = [PLAN_TURN[0], say("Two things decide how this should look."), ev({ kind: "tool_call", name: "AskUserQuestion", framehand: false, input: {} })];
+    plans = [];
+    asks = [
+      { id: "ask_1", ...at, kind: "folder", data: { folder: "C:\\Development\\formsynced" } },
+      { id: "ask_2", ...at, kind: "address", data: { address: "https://example.com/search?q=fill+forms+automatically&from=framehand" } },
+      { id: "ask_3", ...at, kind: "questions", data: { questions: [
+        { question: "How long should it be?", header: "Length", options: [{ label: "About 15 seconds", description: "Best for Reels and Shorts" }, { label: "About 30 seconds", description: "Room for a voice" }] },
+        { question: "What should it show?", header: "Content", multiSelect: true, options: [{ label: "The real site" }, { label: "Drawn forms" }] },
+      ] } },
+    ];
+  }
+  if (scene === "downloads") {
+    running = [at];
+    chats.vid_1a2 = [{ at: now, role: "user", text: "Find a photo of a busy desk and calm music", cli: "claude", before: "cp_0001" },
+      ev({ kind: "tool_call", name: "WebSearch", framehand: false, input: {} }), ev({ kind: "tool_result", name: "WebSearch", ok: true, text: "" }), ...did("web_read"), ...did("web_screenshot"),
+      ev({ kind: "tool_call", name: "web_download", framehand: true, input: {} })];
+    const c = document.createElement("canvas");
+    c.width = 480; c.height = 320;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#35506b"; x.fillRect(0, 0, 480, 320); x.fillStyle = "#d9b48a"; x.fillRect(0, 210, 480, 110);
+    asks = [
+      { id: "ask_4", ...at, kind: "download", data: { address: "https://images.example.org/desk.jpg", from: "example.org", name: "Busy desk", kind: "image", size: [2400, 1600], license: null, picture: c.toDataURL("image/jpeg").split(",")[1] } },
+      { id: "ask_5", ...at, kind: "download", data: { address: "https://music.example.org/calm.mp3", from: "music.example.org", name: "Calm morning", kind: "audio", seconds: 143, license: "CC BY 4.0" } },
+    ];
+  }
+  if (scene === "watching") {
+    running = [at];
+    chats.vid_1a2 = [{ at: now, role: "user", text: "Make it like https://www.youtube.com/watch?v=abc123", cli: "claude", before: "cp_0001" },
+      say("I'll watch it first to see how it's cut."), ev({ kind: "tool_call", name: "video_watch", framehand: true, input: {} })];
+    const link = "https://www.youtube.com/watch?v=abc123", from = "www.youtube.com";
+    asks = [
+      { id: "ask_6", ...at, kind: "watch", data: { link, from } },
+      { id: "ask_7", ...at, kind: "rights", data: { media: "med_2", name: "talk.mp4" } },
     ];
   }
   if (scene === "cards") licenses = [{ media: "med_3", name: "calm.mp3", video: "vid_1a2" }];
@@ -180,6 +264,24 @@ export async function pretend() {
       case "decide_proposal": proposals = []; return "";
       case "license_asks": return licenses;
       case "license_answer": licenses = []; return null;
+      case "asks": return asks;
+      case "answer_ask": {
+        const id = a.id as unknown as string, said = a.answer as unknown as { answers?: Record<string, string> };
+        asks = asks.filter((x) => x.id !== id);
+        if (said.answers) chats.vid_1a2.push({ at: now, role: "answer", answers: said.answers });
+        return null;
+      }
+      case "watch_open": case "watch_done":
+        asks = asks.flatMap((x) => (x.id !== (a.id as unknown as string) || x.kind !== "watch" ? [x]
+          : cmd === "watch_open" ? [{ ...x, data: { ...x.data, watching: { secs: 12 } } }] : []));
+        return null;
+      case "allowed_folders": return [...folders];
+      case "allow_folder": folders.push(a.folder as unknown as string); return null;
+      case "disallow_folder": folders = folders.filter((f) => f !== (a.folder as unknown as string)); return null;
+      case "switches": return switches;
+      case "set_switches": switches = a.switches as unknown as typeof switches; return null;
+      case "plans": return structuredClone(plans);
+      case "accept_plan": plans[plans.length - 1].accepted = true; switches = { ...switches, plan: false }; return switches;
       case "media": return { files: media, more: false };
       case "media_details": return { ...media.find((m) => m.id === (a.media as unknown as string)), imported_at: 1 };
       case "timeline": return timeline;

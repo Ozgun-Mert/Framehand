@@ -11,7 +11,7 @@ const user = (t: string): ChatEntry => ({ at: 1, role: "user", text: t, before: 
 
 /** What a reader sees without opening anything. */
 const visible = (log: ChatEntry[]) => blocks(log).map((b) =>
-  b.type === "user" ? b.entry.text : b.type === "steps" ? (b.steps.some((s) => s.state === "running") ? stepLabel(b.steps.at(-1)!) + "..." : summary(b.steps)) : b.text);
+  b.type === "user" ? b.entry.text : b.type === "plan" ? `plan ${b.version}` : b.type === "answers" ? b.list.map((x) => x.join(" ")).join("; ") : b.type === "steps" ? (b.steps.some((s) => s.state === "running") ? stepLabel(b.steps.at(-1)!) + "..." : summary(b.steps)) : b.text);
 
 describe("the chat in plain words", () => {
   it("shows a turn as sentences and gray lines", () => {
@@ -42,6 +42,24 @@ describe("the chat in plain words", () => {
     expect(lines).not.toMatch(/_|\brev\b|\{|codex:|mcp/);
     expect(kindOf("a_tool_from_the_future")).toBe("other");
     expect(lines).toContain("did 2 more steps");
+  });
+
+  it("says how much was read, and what the agent searched", () => {
+    const log = [
+      call("files_list"), done("files_list"), ...[1, 2, 3, 4].flatMap(() => [call("files_read"), done("files_read")]),
+      call("WebSearch", { query: "form tools" }, false), done("WebSearch"), call("web_read"), done("web_read"), call("web_read"), done("web_read"),
+    ];
+    expect(visible(log)).toEqual(["Looked through your files, read 4 files, searched the web, opened 2 pages"]);
+    expect(visible([call("AskUserQuestion", {}, false)])).toEqual(["Waiting for your answer..."]);
+    expect(visible([call("files_read"), done("files_read")])).toEqual(["Read a file"]);
+  });
+
+  it("puts the plan and your answers where they happened", () => {
+    const log = [
+      call("ask_user"), { at: 1, role: "answer", answers: { "How long?": "20 s" } } as ChatEntry, done("ask_user"),
+      call("plan_write"), done("plan_write", true, "saved plan 2 (0:20). The user sees it"), call("plan_write"), done("plan_write", false, "scene 1: missing"),
+    ];
+    expect(visible(log)).toEqual(["Asked you", "How long? 20 s", "Wrote a plan", "plan 2", "Tried something that didn't work"]);
   });
 
   it("shows the step that's running", () => {

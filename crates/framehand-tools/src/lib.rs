@@ -2,18 +2,32 @@
 //! `framehand` CLI both call [`Workspace::call`], and the in-app agent will
 //! too, so anything one surface can do, the others can (plan section 4 rule).
 
+pub mod access;
+pub mod asks;
+pub mod browser;
+mod cards;
+mod download;
+mod files;
 mod m3;
 mod m5;
 mod m6;
 mod m7;
 mod m8;
 mod m9;
+pub mod page;
+pub mod plan;
+mod web;
 pub use m7::check_url;
 pub use m8::{crop_path, search_transcript, subject_x, transcribe_voice, Hit};
 pub use m9::LicenseAsk;
+pub use web::{is_public, Reach};
+mod shots;
 pub mod specs;
+mod specs_m10;
+pub mod switches;
 pub mod timearg;
 mod validate;
+pub mod watch;
 
 use framehand_core::commands::{Command, Edge, EditError, PlaceMode};
 use framehand_core::history::{Applied, Author, Editor, Transaction};
@@ -93,6 +107,8 @@ pub struct Workspace {
     fenced: bool,
     /// How long a call waits for the user's answer in the app (M9).
     ask_wait: std::time::Duration,
+    /// The app's settings folder and the chat this session belongs to (M10).
+    link: cards::Link,
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a Value> {
@@ -196,6 +212,7 @@ impl Workspace {
             use_proxies: true,
             fenced: false,
             ask_wait: std::time::Duration::ZERO,
+            link: cards::Link::default(),
         })
     }
 
@@ -244,6 +261,7 @@ impl Workspace {
         commands: Vec<Command>,
         expect: Vec<(String, u64)>,
     ) -> ToolResult<Applied> {
+        self.check_rights(&commands)?;
         let mut txn = Transaction {
             label: label.into(),
             author: self.author.clone(),
@@ -344,8 +362,22 @@ impl Workspace {
     pub fn call(&mut self, name: &str, args: &Value) -> ToolResult<Output> {
         let empty = json!({});
         let args = if args.is_null() { &empty } else { args };
+        if self.switches().plan && !plan::allowed_in_plan(name) {
+            return bad("The user has Plan mode on: look, ask and write the plan (plan_write), but change nothing yet.");
+        }
         match name {
+            "plan_write" => self.plan_write(args),
+            "plan_scene_done" => self.plan_scene_done(args),
             "project_overview" => self.project_overview(),
+            "files_list" => self.files_list(args),
+            "files_search" => self.files_search(args),
+            "files_read" => self.files_read(args),
+            "web_read" => self.web_read(args),
+            "web_screenshot" => self.web_screenshot(args),
+            "web_clip" => self.web_clip(args),
+            "web_download" => self.web_download(args),
+            "video_watch" => self.video_watch(args),
+            "ask_user" => self.ask_user(args),
             "video_create" => self.video_create(args),
             "timeline_summary" => {
                 let tl = self.timeline(s(args, "video")?)?;
@@ -780,17 +812,13 @@ impl Workspace {
         };
         let mut license = opt_s(args, "license").map(String::from);
         let mut rec = match self.import_in_place(&path)? {
-            Some(rec) => {
-                // Whether the user's own sound may be used is theirs to say.
-                if self.fenced && rec.kind == MediaKind::Audio {
-                    license = None;
-                }
-                rec
-            }
+            Some(rec) => rec,
             None => {
                 let sc = self.sidecar()?;
                 let p = framehand_media::probe(&sc, &path)?;
-                let mode = if b(args, "link") {
+                // An agent gets a copy: a link would keep reaching into a
+                // folder whose permission can be taken back.
+                let mode = if b(args, "link") && !self.fenced {
                     ImportMode::Link
                 } else {
                     ImportMode::Copy
@@ -798,6 +826,11 @@ impl Workspace {
                 self.project.import(&path, mode, p.kind, p.info)?
             }
         };
+        // Whether the user's own sound, or a video that was watched as an
+        // example, may be used is theirs to say.
+        if self.fenced && (rec.kind == MediaKind::Audio || rec.watched) {
+            license = None;
+        }
         let tags: Vec<String> = arg(args, "tags")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default();
@@ -868,6 +901,7 @@ impl Workspace {
         let video = s(args, "video")?;
         let rec = self.media(s(args, "media")?)?;
         let rec = self.need_license(rec, video)?;
+        let rec = self.need_rights(rec)?;
         let tl = self.timeline(video)?;
         let fps = tl.format.fps;
         let mut cmds = vec![];

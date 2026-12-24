@@ -56,7 +56,7 @@ packaging/              scripts that fetch the bundled sidecars (FFmpeg, Kokoro,
                         them against checksums.sha256 and stage the installer
 ```
 
-M0 to M9 in the plan are built; M10 is next. New work starts with a plan change.
+M0 to M10 in the plan are built. New work starts with a plan change.
 
 Key ideas in the code:
 
@@ -79,7 +79,9 @@ Key ideas in the code:
   `Project::root()` is Framehand's own `.framehand` inside it (older projects
   have both in one place). `framehand-core/src/folder.rs` lists the media found
   there; ids come from the path and nothing is written until a file is used.
-  Agents can't read outside the folder (`Workspace::fenced`).
+  Agents can't read outside the folder (`Workspace::fenced`), except in
+  folders the user allowed for that project (`access.rs`). Files that look
+  like passwords or keys are skipped everywhere.
 - A video's conversation is kept in `session.json`: the next message resumes
   the CLI's own session, or starts a new one with a summary when that's gone
   or the CLI changed. Model names and effort levels come from the CLIs
@@ -88,9 +90,22 @@ Key ideas in the code:
   test in `framehand-tools` fails when one is missing.
 - `app/src/dev/pretend.ts` stands in for the Rust side in a browser. CI opens
   every screen with it (`npm run screens`) and keeps the pictures.
-- Agents started by Framehand only get Framehand's MCP tools: Claude Code's
-  built-in tools are blocked (`--disallowedTools`) and Codex asks before any
-  command, which the driver declines. Keep it that way.
+- Agents started by Framehand only get Framehand's MCP tools, plus the CLI's
+  own web search and question tool: Claude Code starts with exactly those
+  built-in tools (`--tools`), and Codex asks before any command, which the
+  driver declines. Keep it that way.
+- Only the user gives permission. A tool that needs it opens a card
+  (`cards.rs`, `asks.rs`): the app shows it in the video's chat and writes the
+  answer. Permissions, switches and questions live in the app's settings
+  folder, never in a project, and agents outside the app can't ask.
+- Plan mode is enforced in `Workspace::call`: only tools marked `read_only`
+  (and the few in `plan::allowed_in_plan`) run. A new tool has to be added to
+  the list in `tests/looking.rs` or left out of it on purpose.
+- Web tools start with `web_` and disappear when the user turns Web off. They
+  open public https addresses only (`web.rs`, and the gate in `browser.rs`
+  for the PC's own Edge or Chrome), never sign in, and never get past a check
+  for people. Framehand has no video downloader; `video_watch` learns from a
+  file, or from a link the user plays in a window of its own.
 - Higgsfield (M7) is the only outside generation service, and only through
   the user's own subscription: its MCP server is handed to the CLI only once
   the user picks a mode in Settings (until then agents make videos with

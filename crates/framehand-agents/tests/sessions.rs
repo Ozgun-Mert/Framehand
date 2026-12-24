@@ -34,6 +34,9 @@ fn setup(root: &Path, video: &str, cli: Cli) -> ChatSetup {
         raw_log: None,
         remote: vec![],
         approver: None,
+        config: None,
+        web: true,
+        asker: None,
     }
 }
 

@@ -1,10 +1,10 @@
 //! Claude Code: `claude -p` with stream-json in and out, one process per chat
 //! (M0 spike c). Never `--bare` (it ignores the plan login, RULES 6). Only
 //! Framehand's MCP server is loaded (`--strict-mcp-config`) and only its tools
-//! are pre-approved (`--allowedTools mcp__framehand`, RULES 8). Claude Code's
-//! own tools that run commands, touch files or go on the web are switched
-//! off (`--disallowedTools`), so the agent can only work through Framehand,
-//! whatever the user's own Claude Code settings allow.
+//! are pre-approved, with web search while the user has the internet on
+//! (`--allowedTools`, RULES 8). Of Claude Code's own tools only web search and
+//! questions to the user exist (`--tools`), so the agent can only work through
+//! Framehand, whatever the user's own Claude Code settings allow.
 
 use crate::{
     framehand_tool, line_reader, log_line, AgentError, AgentEvent, AgentResult, Driver,
@@ -28,31 +28,22 @@ pub struct ClaudeDriver {
     pub turn_timeout: Duration,
 }
 
-/// Claude Code's built-in tools, all off for Framehand's agents (deny rules
-/// win over any allow in the user's settings).
-pub const BUILTIN_TOOLS: &[&str] = &[
-    "Bash",
-    "BashOutput",
-    "KillShell",
-    "KillBash",
-    "Read",
-    "Write",
-    "Edit",
-    "MultiEdit",
-    "NotebookEdit",
-    "NotebookRead",
-    "Glob",
-    "Grep",
-    "LS",
-    "WebFetch",
-    "WebSearch",
-    "Task",
-    "Agent",
-    "TodoWrite",
-    "SlashCommand",
-    "Skill",
-    "ExitPlanMode",
-];
+/// Claude Code's own tools that stay on: its web search and its questions to
+/// the user (M10). `--tools` names all of them, so a tool that a new version
+/// brings is off until it's added here. Files and pages go through Framehand's
+/// tools, where the user's folder permissions and the Web switch hold.
+pub fn builtin_tools(cfg: &SessionConfig) -> String {
+    let mut t = vec![];
+    if cfg.web {
+        t.push("WebSearch");
+    }
+    if cfg.asker.is_some() {
+        t.push(ASK_TOOL);
+    }
+    t.join(",")
+}
+
+const ASK_TOOL: &str = "AskUserQuestion";
 
 /// The arguments Framehand passes to `claude` (tested: never `--bare`).
 pub fn args(cfg: &SessionConfig, mcp_config: &std::path::Path) -> Vec<String> {
@@ -71,9 +62,13 @@ pub fn args(cfg: &SessionConfig, mcp_config: &std::path::Path) -> Vec<String> {
     a.push(mcp_config.to_string_lossy().into_owned());
     a.push("--strict-mcp-config".into());
     a.push("--allowedTools".into());
-    a.push(format!("mcp__{MCP_SERVER_NAME}"));
-    a.push("--disallowedTools".into());
-    a.push(BUILTIN_TOOLS.join(","));
+    a.push(if cfg.web {
+        format!("mcp__{MCP_SERVER_NAME},WebSearch")
+    } else {
+        format!("mcp__{MCP_SERVER_NAME}")
+    });
+    a.push("--tools".into());
+    a.push(builtin_tools(cfg));
     a.push("--permission-mode".into());
     a.push("default".into());
     // Anything not pre-approved comes to Framehand as a control request on
@@ -118,7 +113,12 @@ fn session_gone(v: &Value) -> bool {
             || result_error(v).contains("No conversation found"))
 }
 
-fn result_text(content: &Value) -> Option<String> {
+/// How much of a tool's answer the chat keeps.
+const ANSWER_CHARS: usize = 600;
+/// More of a search: its addresses are fine to open later (M10).
+const SEARCH_CHARS: usize = 12_000;
+
+fn result_text(content: &Value, most: usize) -> Option<String> {
     let t = match content {
         Value::String(s) => s.clone(),
         Value::Array(blocks) => blocks
@@ -128,7 +128,7 @@ fn result_text(content: &Value) -> Option<String> {
             .join("\n"),
         _ => return None,
     };
-    (!t.is_empty()).then(|| t.chars().take(600).collect())
+    (!t.is_empty()).then(|| t.chars().take(most).collect())
 }
 
 /// The models the signed-in Claude Code offers, as its own menu shows them
@@ -274,12 +274,18 @@ pub(crate) fn map_line(
         Some("user") => {
             for block in v["message"]["content"].as_array().into_iter().flatten() {
                 if block["type"] == "tool_result" {
+                    let name = block["tool_use_id"]
+                        .as_str()
+                        .and_then(|id| tool_names.get(id).cloned());
+                    let most = if name.as_deref() == Some("WebSearch") {
+                        SEARCH_CHARS
+                    } else {
+                        ANSWER_CHARS
+                    };
                     out.push(AgentEvent::ToolResult {
-                        name: block["tool_use_id"]
-                            .as_str()
-                            .and_then(|id| tool_names.get(id).cloned()),
+                        name,
                         ok: !block["is_error"].as_bool().unwrap_or(false),
-                        text: result_text(&block["content"]),
+                        text: result_text(&block["content"], most),
                     });
                 }
             }
@@ -305,8 +311,9 @@ pub(crate) fn map_line(
 }
 
 /// The answer to one control request from Claude Code. `can_use_tool` is
-/// allowed only for a remote server's tool the user OKs (or pre-approved);
-/// any other request is refused.
+/// allowed only for a remote server's tool the user OKs (or pre-approved), and
+/// a question to the user comes back with their answers. Any other request is
+/// refused.
 pub(crate) fn permission(cfg: &SessionConfig, v: &Value) -> (Value, Option<AgentEvent>) {
     let id = v["request_id"].clone();
     let req = &v["request"];
@@ -319,6 +326,16 @@ pub(crate) fn permission(cfg: &SessionConfig, v: &Value) -> (Value, Option<Agent
     }
     let tool = req["tool_name"].as_str().unwrap_or_default();
     let input = &req["input"];
+    if let (ASK_TOOL, Some(asker)) = (tool, &cfg.asker) {
+        let decision = match (asker.0)(&input["questions"]) {
+            Some(answers) => json!({"behavior": "allow", "updatedInput":
+                {"questions": input["questions"], "answers": answers}}),
+            None => json!({"behavior": "deny", "message": "The user didn't answer."}),
+        };
+        let reply = json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": id, "response": decision}});
+        return (reply, None);
+    }
     let ok = cfg.approve(tool, input).unwrap_or(false);
     let decision = if ok {
         json!({"behavior": "allow", "updatedInput": input})
@@ -425,6 +442,10 @@ mod tests {
             raw_log: None,
             remote: vec![],
             approver: None,
+            web: true,
+            asker: Some(crate::Asker(Arc::new(|q| {
+                (q[0]["question"] == "How long?").then(|| json!({"How long?": "15 seconds"}))
+            }))),
         }
     }
 
@@ -433,16 +454,41 @@ mod tests {
         let a = args(&cfg(), std::path::Path::new("m.json"));
         assert!(!a.iter().any(|x| x == "--bare"));
         let i = a.iter().position(|x| x == "--allowedTools").unwrap();
-        assert_eq!(a[i + 1], "mcp__framehand");
+        assert_eq!(a[i + 1], "mcp__framehand,WebSearch");
         assert!(a.iter().any(|x| x == "--strict-mcp-config"));
-        let d = a.iter().position(|x| x == "--disallowedTools").unwrap();
-        for t in ["Bash", "Read", "Write", "Edit", "WebFetch"] {
-            assert!(a[d + 1].split(',').any(|x| x == t), "{t} must be off");
-        }
+        // Exactly these of Claude Code's own tools: no Read, no WebFetch.
+        assert!(a
+            .windows(2)
+            .any(|w| w == ["--tools", "WebSearch,AskUserQuestion"]));
         let m = a.iter().position(|x| x == "--model").unwrap();
         assert_eq!(a[m + 1], "sonnet");
         assert!(a.windows(2).any(|w| w == ["--effort", "high"]));
         assert!(a.windows(2).any(|w| w == ["--resume", "abc"]));
+    }
+
+    #[test]
+    fn without_the_internet_there_is_no_search() {
+        let mut c = cfg();
+        c.web = false;
+        c.asker = None;
+        let a = args(&c, std::path::Path::new("m.json"));
+        assert!(a.windows(2).any(|w| w == ["--tools", ""]));
+        assert!(!a.iter().any(|x| x.contains("WebSearch")));
+    }
+
+    #[test]
+    fn questions_go_to_the_user() {
+        let ask = |q: &str| {
+            let questions = json!([{"question": q, "header": "Length", "options": []}]);
+            let v = json!({"type": "control_request", "request_id": "r1", "request":
+                {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": questions}}});
+            permission(&cfg(), &v).0["response"]["response"].clone()
+        };
+        let yes = ask("How long?");
+        assert_eq!(yes["behavior"], "allow");
+        assert_eq!(yes["updatedInput"]["answers"]["How long?"], "15 seconds");
+        assert_eq!(yes["updatedInput"]["questions"][0]["header"], "Length");
+        assert_eq!(ask("Stopped?")["behavior"], "deny");
     }
 
     #[test]

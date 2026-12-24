@@ -46,7 +46,7 @@ pub fn check_url(url: &str) -> Result<(), String> {
 
 /// File extension for a download: the address's own if it's a media one,
 /// otherwise from the content type.
-fn extension(url: &str, content_type: &str) -> Option<String> {
+pub(crate) fn extension(url: &str, content_type: &str) -> Option<String> {
     let path = url.split(['?', '#']).next().unwrap_or_default();
     let from_url = path
         .rsplit('/')
@@ -69,6 +69,9 @@ fn extension(url: &str, content_type: &str) -> Option<String> {
             "image/jpeg" => "jpg",
             "image/webp" => "webp",
             "image/gif" => "gif",
+            "image/svg+xml" => "svg",
+            "audio/ogg" => "ogg",
+            "audio/flac" | "audio/x-flac" => "flac",
             "audio/mpeg" => "mp3",
             "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
             "audio/mp4" => "m4a",

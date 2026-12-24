@@ -163,6 +163,20 @@ impl std::fmt::Debug for Approver {
     }
 }
 
+/// Shows the agent's questions to the user and waits for as long as it takes
+/// (M10). Gets Claude Code's list of questions and gives back the answers by
+/// question; None when the user stopped the turn instead.
+#[derive(Clone)]
+pub struct Asker(pub std::sync::Arc<AskFn>);
+
+pub type AskFn = dyn Fn(&Value) -> Option<Value> + Send + Sync;
+
+impl std::fmt::Debug for Asker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Asker")
+    }
+}
+
 /// Which remote server a CLI tool name belongs to, and the plain tool name.
 pub fn remote_tool<'a>(name: &'a str, servers: &[RemoteMcp]) -> Option<(&'a str, &'a str)> {
     servers.iter().find_map(|s| {
@@ -202,6 +216,10 @@ pub struct SessionConfig {
     pub remote: Vec<RemoteMcp>,
     /// Asks the user before a remote tool runs; None = pre-approved.
     pub approver: Option<Approver>,
+    /// The CLI's own web search is on (the video's Web switch, M10).
+    pub web: bool,
+    /// Shows the agent's questions to the user.
+    pub asker: Option<Asker>,
 }
 
 impl SessionConfig {

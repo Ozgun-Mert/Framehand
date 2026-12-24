@@ -110,6 +110,8 @@ fn record(sc: &Sidecar, id: &str, path: &Path) -> (MediaRecord, PathBuf) {
             tags: vec![],
             description: None,
             generated: None,
+            web: None,
+            watched: false,
             proxy: None,
             imported_at: 0,
         },

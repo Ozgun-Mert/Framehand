@@ -54,6 +54,11 @@ Early development. See `plan/PLAN.md` for the plan and milestones.
   videos, a quiet chat whose steps fold into one line, one model and effort
   menu read from the CLIs, conversations that go on after Stop or a restart,
   and any folder on your PC as a project.
+- M10: the agent can look around and plan first. It reads the project folder
+  and folders you allow (never passwords or keys), searches and reads the web,
+  takes pictures and scrolling clips of pages, offers you downloads with their
+  source and license, and learns from videos you play. In Plan mode it asks
+  questions and writes a storyboard, and nothing changes until you approve it.
 
 `docs/TRY-IT.md` shows what to run, including on Windows.
 

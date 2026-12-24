@@ -31,13 +31,30 @@ pub struct Scan {
 /// Refuse folders that are too wide to be a project: a whole drive, the
 /// Windows folder, the user's own folder or a folder above it.
 pub fn check_folder(folder: &Path) -> StoreResult<()> {
+    let (home, windows) = wide_places();
+    check_folder_with(folder, home.as_deref(), windows.as_deref())
+}
+
+/// The same for a folder the user is asked to let agents read (M10).
+pub fn check_shared(folder: &Path) -> StoreResult<()> {
+    let (home, windows) = wide_places();
+    check_wide(
+        folder,
+        home.as_deref(),
+        windows.as_deref(),
+        "be opened to the agent",
+    )
+}
+
+/// The user's own folder and the Windows folder.
+fn wide_places() -> (Option<PathBuf>, Option<PathBuf>) {
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from);
     let windows = std::env::var_os("SystemRoot")
         .or_else(|| std::env::var_os("windir"))
         .map(PathBuf::from);
-    check_folder_with(folder, home.as_deref(), windows.as_deref())
+    (home, windows)
 }
 
 pub(crate) fn check_folder_with(
@@ -45,30 +62,43 @@ pub(crate) fn check_folder_with(
     home: Option<&Path>,
     windows: Option<&Path>,
 ) -> StoreResult<()> {
-    let no = |why: &str| Err(StoreError::Invalid(why.into()));
+    check_wide(folder, home, windows, "be a project")
+}
+
+fn check_wide(
+    folder: &Path,
+    home: Option<&Path>,
+    windows: Option<&Path>,
+    what: &str,
+) -> StoreResult<()> {
+    let no = |why: String| Err(StoreError::Invalid(why));
     if !folder.is_dir() {
-        return no("that folder doesn't exist");
+        return no("that folder doesn't exist".into());
     }
     let real = std::fs::canonicalize(folder).map_err(|source| StoreError::Io {
         path: folder.into(),
         source,
     })?;
     if real.parent().is_none() {
-        return no("a whole drive can't be a project. Pick a folder on it.");
+        return no(format!("a whole drive can't {what}. Pick a folder on it."));
     }
     let canon = |p: &Path| std::fs::canonicalize(p).ok();
     if let Some(w) = windows.and_then(canon) {
         if real.starts_with(&w) {
-            return no("the Windows folder can't be a project. Pick another folder.");
+            return no(format!(
+                "the Windows folder can't {what}. Pick another folder."
+            ));
         }
     }
     if let Some(h) = home.and_then(canon) {
         if h.starts_with(&real) {
-            return no("your whole user folder can't be a project. Pick a folder inside it.");
+            return no(format!(
+                "your whole user folder can't {what}. Pick a folder inside it."
+            ));
         }
     }
     if real.components().any(|c| c.as_os_str() == STORE_DIR) {
-        return no("that's Framehand's own folder. Pick the folder it is in.");
+        return no("that's Framehand's own folder. Pick the folder it is in.".into());
     }
     Ok(())
 }
@@ -105,6 +135,11 @@ fn code_not_video(p: &Path) -> bool {
     let read = std::fs::File::open(p).and_then(|f| f.take(200).read_to_end(&mut b));
     let at = |i: usize| b.get(i) == Some(&0x47);
     read.is_err() || !((at(0) && at(188)) || (at(4) && at(196)))
+}
+
+/// What kind of media a file is, or None for anything else.
+pub fn media_kind(p: &Path) -> Option<MediaKind> {
+    kind_from_extension(p).filter(|_| !code_not_video(p))
 }
 
 /// Media files in the folder, by name, nearest folders first. Hidden folders,
@@ -197,6 +232,8 @@ pub(crate) fn unread_record(f: &Found) -> MediaRecord {
         tags: vec![],
         description: None,
         generated: None,
+        web: None,
+        watched: false,
         proxy: None,
         imported_at: 0,
     }

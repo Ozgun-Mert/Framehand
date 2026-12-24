@@ -82,6 +82,51 @@ pub fn contact_sheet(
     base(&vf).or_else(|_| base(&plain))
 }
 
+/// A video from numbered pictures, such as "%05d.jpg" from 0 (M10). With a
+/// size, pictures of different sizes are fitted into it.
+pub fn stills_to_video(
+    sc: &Sidecar,
+    pattern: &Path,
+    fps: u32,
+    size: Option<(u32, u32)>,
+    out: &Path,
+) -> MediaResult<()> {
+    let fit = match size {
+        Some((w, h)) => format!(
+            "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+        ),
+        None => "crop=trunc(iw/2)*2:trunc(ih/2)*2".into(),
+    };
+    // Even sizes, and the colours of the pictures.
+    let vf = format!("{fit},scale=out_color_matrix=bt709:out_range=tv");
+    let codec: &[&str] = if sc.has_encoder("libx264") {
+        &["-c:v", "libx264", "-preset", "fast", "-crf", "16"]
+    } else {
+        &["-c:v", "mpeg4", "-q:v", "2"]
+    };
+    let fps = fps.to_string();
+    let mut args = vec![
+        OsStr::new("-y"),
+        OsStr::new("-framerate"),
+        OsStr::new(&fps),
+        OsStr::new("-i"),
+        pattern.as_os_str(),
+        OsStr::new("-vf"),
+        OsStr::new(&vf),
+        OsStr::new("-colorspace"),
+        OsStr::new("bt709"),
+        OsStr::new("-color_primaries"),
+        OsStr::new("bt709"),
+        OsStr::new("-color_trc"),
+        OsStr::new("bt709"),
+        OsStr::new("-pix_fmt"),
+        OsStr::new("yuv420p"),
+    ];
+    args.extend(codec.iter().map(OsStr::new));
+    args.push(out.as_os_str());
+    sc.run_ffmpeg(&args)
+}
+
 /// A playback proxy (plan 10.1): constant frame rate, `height` pixels tall,
 /// H.264 with frequent keyframes for scrubbing. Variable-frame-rate phone
 /// footage becomes constant here.

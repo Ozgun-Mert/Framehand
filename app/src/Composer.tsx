@@ -1,10 +1,11 @@
 // The message box (plan M9 3.5): text, files, voice, deep check, the model
 // button and Send, the same for a new video and a running chat.
-import { ArrowUp, AudioLines, Film, Image, Mic, Paperclip, Plus, ScanEye, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Film, FolderOpen, Globe, GlobeOff, Image, Mic, Paperclip, Plus, ScanEye, Square, X } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, Choice, errText } from "./api";
+import { api, Choice, errText, Switches } from "./api";
+import ModeButton from "./ModeButton";
 import ModelMenu from "./ModelMenu";
 import { under, useMenu } from "./ui/Menu";
 
@@ -26,10 +27,14 @@ const EMPTY: Draft = { text: "", files: [], deep: false };
 /** What was typed and not sent, per video, while you look at another one. */
 const drafts = new Map<string, Draft>();
 
-export default function Composer({ id, choice, pick, send, stop, busy, placeholder, below, autoFocus }: {
+export default function Composer({ id, choice, pick, switches, setSwitches, addFolder, send, stop, busy, placeholder, below, autoFocus }: {
   /** Which draft this box keeps. */
   id: string;
   choice: Choice; pick: (c: Choice) => void;
+  /** Plan or Make, and the internet. */
+  switches: Switches; setSwitches: (s: Switches) => void;
+  /** Lets the agent read another folder; not before there is a project. */
+  addFolder?: () => void;
   /** Sends the message; the box empties when it resolves. */
   send: (d: Draft) => Promise<void>;
   stop?: () => void; busy?: boolean; placeholder: string; below?: ReactNode; autoFocus?: boolean;
@@ -148,13 +153,20 @@ export default function Composer({ id, choice, pick, send, stop, busy, placehold
         )}
         <textarea ref={area} rows={1} autoFocus={autoFocus} placeholder={over ? "Drop the files to add them" : placeholder} value={draft.text}
           aria-label="Message" onPaste={paste} onChange={(e) => { const text = e.target.value; setDraft((d) => ({ ...d, text })); }}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
+          onKeyDown={(e) => {
+            if (e.key === "Tab" && e.shiftKey) { e.preventDefault(); setSwitches({ ...switches, plan: !switches.plan }); }
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); }
+          }} />
         <div className="composer-bar">
-          <button className="icon" title="Add files, deep check" aria-label="Add" aria-haspopup="menu"
+          <ModeButton plan={switches.plan} set={(plan) => setSwitches({ ...switches, plan })} />
+          <button className="icon" title="Add files, deep check, web" aria-label="Add" aria-haspopup="menu"
             onClick={(e) => menu.open(under(e.currentTarget, { up: true }), [
               { label: "Add files", icon: <Paperclip size={15} />, onPick: pickFiles },
+              ...(addFolder ? [{ label: "Add a folder", icon: <FolderOpen size={15} />, note: "The agent may read everything in it", onPick: addFolder }] : []),
+              "line",
               { label: "Deep check", icon: <ScanEye size={15} />, note: "The agent looks over the finished video before it says it's done", checked: draft.deep, onPick: () => setDraft((d) => ({ ...d, deep: !d.deep })) },
-            ], 270)}><Plus size={18} /></button>
+              { label: "Web", icon: <Globe size={15} />, note: busy ? "You can change this when the agent is done" : "The agent may search and open pages", checked: switches.web, disabled: busy, onPick: () => setSwitches({ ...switches, web: !switches.web }) },
+            ], 290)}><Plus size={18} /></button>
           <button className={"icon" + (voice === "listening" ? " live" : "")} disabled={voice === "writing"} onClick={toggleVoice}
             aria-label={voice === "listening" ? "Stop talking" : "Speak"}
             title={voice === "listening" ? "Stop talking" : "Speak your message. The words go in the box for you to check. The first time downloads the speech model."}><Mic size={17} /></button>
@@ -162,6 +174,11 @@ export default function Composer({ id, choice, pick, send, stop, busy, placehold
           {draft.deep && (
             <span className="chip accent"><ScanEye size={13} /> Deep check
               <button className="icon small" aria-label="Turn off deep check" onClick={() => setDraft((d) => ({ ...d, deep: false }))}><X size={13} /></button>
+            </span>
+          )}
+          {!switches.web && (
+            <span className="chip"><GlobeOff size={13} /> Web is off
+              <button className="icon small" aria-label="Turn the web on" disabled={busy} onClick={() => setSwitches({ ...switches, web: true })}><X size={13} /></button>
             </span>
           )}
           <span className="spacer" />

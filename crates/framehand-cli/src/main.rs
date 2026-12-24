@@ -279,7 +279,9 @@ fn run_tool(name: &str, mut a: Args) -> Result<String, String> {
     if name == "render_export" {
         args["wait"] = json!(true);
     }
-    let mut ws = Workspace::open(&root, Author::Agent { session }).map_err(|e| e.to_string())?;
+    let mut ws = Workspace::open(&root, Author::Agent { session })
+        .map_err(|e| e.to_string())?
+        .with_config(framehand_tools::access::config_dir());
     let out = ws.call(name, &args).map_err(|e| e.to_string())?;
     let mut text = out.text;
     if !out.images.is_empty() {

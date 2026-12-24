@@ -58,5 +58,16 @@
   "validate_run": "validate",
   "memory_propose_update": "memory",
   "render_export": "export",
-  "export_otio": "export"
+  "export_otio": "export",
+  "files_list": "files",
+  "files_search": "files",
+  "files_read": "read",
+  "web_read": "web",
+  "web_screenshot": "shot",
+  "web_clip": "clip",
+  "web_download": "download",
+  "video_watch": "watch",
+  "ask_user": "ask",
+  "plan_write": "plan",
+  "plan_scene_done": "scene"
 }

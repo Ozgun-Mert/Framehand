@@ -14,15 +14,15 @@ pub struct ToolSpec {
 const TIME: &str =
     "Integer = frames. Strings: \"2.5s\" (seconds), \"75f\" (frames), \"00:00:02:15\" (timecode).";
 
-fn time(desc: &str) -> Value {
+pub(crate) fn time(desc: &str) -> Value {
     json!({"type": ["integer", "string"], "description": format!("{desc} {TIME}")})
 }
 
-fn obj(props: Value, required: &[&str]) -> Value {
+pub(crate) fn obj(props: Value, required: &[&str]) -> Value {
     json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
 }
 
-fn video() -> Value {
+pub(crate) fn video() -> Value {
     json!({"type": "string", "description": "Video id (vid_...). See project_overview."})
 }
 
@@ -38,7 +38,14 @@ fn expect_rev() -> Value {
     json!({"type": "integer", "description": "Revision of the item you last read. If someone changed it since, the call fails and you should read it again."})
 }
 
+/// Every tool: editing, and looking around (M10).
 pub fn all() -> Vec<ToolSpec> {
+    let mut v = editing();
+    v.extend(crate::specs_m10::all());
+    v
+}
+
+fn editing() -> Vec<ToolSpec> {
     let style = json!({"type": "object", "description": "Text style: font, size (px), weight (100-900), color (#rrggbb[aa]), align (left|center|right), max_width (px), background (#rrggbb[aa]), padding (px), line_height."});
     vec![
         ToolSpec {

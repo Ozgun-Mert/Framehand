@@ -1,12 +1,13 @@
 // What the "..." and right-click menus of videos and projects do. The sidebar,
 // the search and the video's title share them.
-import { Brain, FolderOpen, Pencil, Pin, PinOff, Plus, SquarePen, Trash2, X } from "lucide-react";
+import { Brain, Eye, FolderOpen, Pencil, Pin, PinOff, Plus, SquarePen, Trash2, X } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, errText, SidebarProject, SidebarVideo, VideoRef } from "./api";
 import type { Route } from "./App";
 import { refreshSidebar } from "./store";
 import { askText, confirm, tell } from "./ui/Dialog";
 import type { Entry } from "./ui/Menu";
+import { showFolders } from "./Folders";
 
 const ICON = 15;
 
@@ -71,6 +72,7 @@ export function projectMenu(p: SidebarProject, go: Go, gone: () => void): Entry[
     },
     { label: p.pinned ? "Unpin" : "Pin", icon: p.pinned ? <PinOff size={ICON} /> : <Pin size={ICON} />, onPick: () => api.pinProject(p.path, !p.pinned).then(refreshSidebar) },
     { label: "Project memory", icon: <Brain size={ICON} />, onPick: () => go({ page: "memory", project: p.path }) },
+    { label: "Folders the agent can read", icon: <Eye size={ICON} />, onPick: () => showFolders(p) },
     { label: "Show in folder", icon: <FolderOpen size={ICON} />, onPick: () => show(p.path) },
     "line",
     remove,
